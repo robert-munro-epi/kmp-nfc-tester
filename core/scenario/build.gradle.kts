@@ -21,17 +21,22 @@ kotlin {
     }
 
     sourceSets {
-        all { languageSettings.optIn("kotlinx.serialization.ExperimentalSerializationApi") }
+        all {
+            languageSettings.optIn("kotlinx.serialization.ExperimentalSerializationApi")
+            languageSettings.optIn("kotlin.time.ExperimentalTime")
+        }
         commonMain {
             kotlin.srcDir(embedScenarios)
             dependencies {
                 api(projects.core.emv)
                 api(projects.core.transport)
+                api(projects.core.trace)
                 api(libs.kotlinx.serialization.json)
             }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

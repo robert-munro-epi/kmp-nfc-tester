@@ -63,13 +63,15 @@ Both share the EMV engine, scenario runner, trace model and the Compose Multipla
 | --- | --- |
 | `success` | Payment completed (happy path) |
 | `timeout` | Timeout screen shown |
-| `generic_error` | "Something went wrong", NFC sheet dismissed with red exclamation mark |
-| `card_error` | "Card error", NFC sheet dismissed with red exclamation mark |
-| `action_required` | "Wallet action required": NFC sheet dismissed with red exclamation mark, asked for Face ID or passcode again, then "Hold near reader" |
+| `generic_error` | "Something went wrong" (iPhone: NFC sheet dismissed with red exclamation mark) |
+| `card_error` | "Card error" (iPhone: NFC sheet dismissed with red exclamation mark) |
+| `action_required` | "Wallet action required", asked to unlock again, then "Hold near reader" (iPhone: NFC sheet dismissed with red exclamation mark, Face ID or passcode) |
 | `nothing` | Nothing changed, still on "Hold near reader" |
 | `other` | Something else (a note is then mandatory) |
 
 The list is data (`outcomes.json`, see 05-scenario-format.md), not code, so new outcomes can be added without a release.
+
+The wallet runs on iPhone and Android and every scenario expects the same outcome on both. Labels describe what both show; details that only apply to one phone OS go in brackets, for example "(iPhone: ...)". The phone OS is part of the session details and shows in the report.
 
 ### 7.2 Verdict rules
 

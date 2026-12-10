@@ -11,22 +11,22 @@
   },
   {
     "id": "generic_error",
-    "label": "'Something went wrong', NFC sheet dismissed with red exclamation mark",
+    "label": "'Something went wrong' (iPhone: NFC sheet dismissed with red exclamation mark)",
     "expectable": true
   },
   {
     "id": "card_error",
-    "label": "'Card error', NFC sheet dismissed with red exclamation mark",
+    "label": "'Card error' (iPhone: NFC sheet dismissed with red exclamation mark)",
     "expectable": true
   },
   {
     "id": "action_required",
-    "label": "'Wallet action required': NFC sheet dismissed with red exclamation mark, asked for Face ID or passcode again, then 'Hold near reader'",
+    "label": "'Wallet action required', asked to unlock again, then 'Hold near reader' (iPhone: NFC sheet dismissed with red exclamation mark, Face ID or passcode)",
     "expectable": true
   },
   {
     "id": "nothing",
-    "label": "Nothing changed, still on 'Hold near reader'",
+    "label": "Nothing changed, still waiting for the reader (iPhone: 'Hold near reader')",
     "expectable": false
   },
   {

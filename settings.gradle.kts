@@ -32,7 +32,9 @@ dependencyResolutionManagement {
 include(
     ":core:emv",
     ":core:transport",
+    ":core:trace",
     ":core:scenario",
+    ":transport:pcsc",
     ":ui",
     ":app:desktop",
     ":app:android",

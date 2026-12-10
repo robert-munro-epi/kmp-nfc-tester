@@ -123,6 +123,15 @@ Model specific behaviour lives in a `ReaderProfile` (name match, field control m
 - `waitForCardPresent` / `waitForCardAbsent` behaviour and the "card reset" handling differ between JDK versions. Phase 1 starts with a spike to confirm the rules in 3.2 with the target JDK (bundled runtime, fixed version). If it blocks us, switch to jnasmartcardio (JNA, same API).
 - All PC/SC calls run on one thread (see 02-architecture.md).
 
+### 3.6 Spike results (ACR122U, Android phone, JDK 17, macOS)
+Run with `./gradlew :transport:pcsc:spike --console=plain`. Results from 2026-12-10 with an Android phone running the wallet (HCE). The iPhone is not tested yet: run the spike again with one, since iOS ends its NFC session on its own rules (about 3 s of silence in the Python tool's notes).
+- `javax.smartcardio` finds the reader with no extra settings. ATR `3B 80 80 01 01`, firmware `ACR122U2`. SELECT PPSE takes about 110 ms.
+- Presence without APDU works. A lift is reported within about 5 ms.
+- 5 s of silence with the phone on the reader: the Android session sometimes ends (seen once), sometimes stays (seen twice). Do not rely on either.
+- When the phone leaves during a command, the ACR122U can answer with no bytes at all instead of an error. The transport treats that as a lost link.
+- PN532 field cycle works. The first command on the old connection fails (rule 2 in 3.2 confirmed). The JDK caches the card handle, so a dead handle must be disconnected with reset (`SCARD_RESET_CARD`), otherwise the next connect returns the same dead handle. After that, the Android phone is back after about 2.5 s; the runner's "reconnect once, else wait up to 8 s" covers it.
+- A connection left over from an earlier tap can be stale at the start of the next tap; the runner's reconnect once after a new tap covers it.
+
 ## 4. Android reader mode transport (transport-android)
 
 ### 4.1 Setup

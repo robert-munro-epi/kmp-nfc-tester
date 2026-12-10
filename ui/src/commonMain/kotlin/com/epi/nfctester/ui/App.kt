@@ -33,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -52,24 +54,38 @@ import com.epi.nfctester.scenario.WaitItem
 import com.epi.nfctester.scenario.errors
 import com.epi.nfctester.scenario.warnings
 
-/** Root composable shared by the desktop and Android apps. P0: the scenario list and a read-only detail. */
+/** Root composable shared by the desktop and Android apps: scenario list, detail and run view. */
 @Composable
 fun NfcTesterApp(platform: PlatformInfo) {
+    val scope = rememberCoroutineScope()
+    val controller = remember(platform) { TesterController(platform, scope) }
+    DisposableEffect(controller) { onDispose { controller.transport?.close() } }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize()) {
-            ScenarioScreen(platform)
+            ScenarioScreen(controller)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScenarioScreen(platform: PlatformInfo) {
+private fun ScenarioScreen(controller: TesterController) {
+    val platform = controller.platform
     val entries = remember(platform) { ScenarioCatalog.bundled(platform) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var sessionOpen by remember { mutableStateOf(false) }
     val current = entries.firstOrNull { it.fileName == selected }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("NFC Payment Tester  ·  ${platform.name}") }) }) { padding ->
+    if (sessionOpen) SessionDialog(controller) { sessionOpen = false }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("NFC Payment Tester  ·  ${platform.name}") },
+                actions = { DeviceChip(controller) { sessionOpen = true } },
+            )
+        },
+    ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             if (wide) {
@@ -77,11 +93,11 @@ private fun ScenarioScreen(platform: PlatformInfo) {
                     ScenarioList(entries, selected, Modifier.width(380.dp).fillMaxHeight()) { selected = it }
                     VerticalDivider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        if (current != null) EntryDetail(current, onBack = null) else Hint("Pick a scenario")
+                        if (current != null) EntryDetail(controller, current, onBack = null) else Hint("Pick a scenario")
                     }
                 }
             } else if (current != null) {
-                EntryDetail(current, onBack = { selected = null })
+                EntryDetail(controller, current, onBack = { selected = null })
             } else {
                 ScenarioList(entries, selected, Modifier.fillMaxSize()) { selected = it }
             }
@@ -143,17 +159,22 @@ private fun CatalogEntry.Valid.findingSummary(): String? {
 private fun ValidationBadge(entry: CatalogEntry.Valid) {
     val (text, color) = when {
         entry.issues.errors.isNotEmpty() -> "Invalid" to MaterialTheme.colorScheme.error
-        entry.issues.warnings.isNotEmpty() -> "Check" to WARNING
-        else -> "OK" to OK
+        entry.issues.warnings.isNotEmpty() -> "Check" to WARNING_COLOR
+        else -> "OK" to OK_COLOR
     }
     Text(text, color = color, fontWeight = FontWeight.SemiBold)
 }
 
-private val OK = Color(0xFF2E7D32)
-private val WARNING = Color(0xFFB26A00)
+internal val OK_COLOR = Color(0xFF2E7D32)
+internal val WARNING_COLOR = Color(0xFFB26A00)
 
 @Composable
-private fun EntryDetail(entry: CatalogEntry, onBack: (() -> Unit)?) {
+private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBack: (() -> Unit)?) {
+    val run = controller.active
+    if (entry is CatalogEntry.Valid && run != null && run.scenario.id == entry.scenario.id) {
+        RunPanel(controller, run, onBack)
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
         when (entry) {
@@ -161,17 +182,18 @@ private fun EntryDetail(entry: CatalogEntry, onBack: (() -> Unit)?) {
                 Text(entry.fileName, style = MaterialTheme.typography.headlineSmall)
                 Text(entry.error, color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace)
             }
-            is CatalogEntry.Valid -> ScenarioDetail(entry)
+            is CatalogEntry.Valid -> ScenarioDetail(controller, entry)
         }
     }
 }
 
 @Composable
-private fun ScenarioDetail(entry: CatalogEntry.Valid) {
+private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Valid) {
     val s = entry.scenario
     Text("${s.number.toString().padStart(2, '0')}  ${s.title}", style = MaterialTheme.typography.headlineSmall)
     Text(s.summary)
     s.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    StartPanel(controller, entry)
 
     Section("Expected")
     s.outcomes.forEach { Text("${it.question}  →  ${it.expected}") }
@@ -189,7 +211,7 @@ private fun ScenarioDetail(entry: CatalogEntry.Valid) {
         entry.issues.forEach { issue ->
             Text(
                 "${if (issue.severity == Severity.ERROR) "Error" else "Warning"} ${issue.rule}  ${issue.path}: ${issue.message}",
-                color = if (issue.severity == Severity.ERROR) MaterialTheme.colorScheme.error else WARNING,
+                color = if (issue.severity == Severity.ERROR) MaterialTheme.colorScheme.error else WARNING_COLOR,
             )
         }
     }

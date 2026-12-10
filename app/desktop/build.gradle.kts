@@ -8,10 +8,14 @@ plugins {
 
 kotlin {
     jvmToolchain(libs.versions.java.get().toInt())
+    compilerOptions {
+        freeCompilerArgs.add("-Xadd-modules=java.smartcardio")
+    }
 }
 
 dependencies {
     implementation(projects.ui)
+    implementation(projects.transport.pcsc)
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
 }
@@ -19,6 +23,7 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.epi.nfctester.desktop.MainKt"
+        jvmArgs += listOf("--add-modules", "java.smartcardio")
         nativeDistributions {
             // Unsigned for now (08-roadmap.md): run from IntelliJ or `./gradlew :app:desktop:packageDmg`.
             targetFormats(TargetFormat.Dmg)

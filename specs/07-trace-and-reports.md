@@ -20,7 +20,7 @@ Status: draft
 @Serializable data class SessionInfo(
     val id: String,                 // UUID
     val startedAt: Instant,
-    val tester: String, val phone: String, val appBuild: String, val environment: String,
+    val tester: String, val phone: String, val phoneOs: String, val appBuild: String, val environment: String, // phoneOs: iOS or Android
     val platform: String,           // "macOS 15.2", "Android 15 (Pixel 8)"
     val appVersion: String,         // this tester app
     val device: DeviceInfo,         // reader model, name, firmware, field method, or Android NFC info
@@ -38,7 +38,7 @@ Status: draft
     val events: List<TraceEvent>,
     val problems: List<String>,     // calculated at the end, stored for reports
     val warnings: List<String>,
-    val answers: List<OutcomeAnswer>, // outcome id, answer, asked at
+    val outcomes: List<RunOutcome>, // outcome id, question, expected (+ label), answer (+ label), asked at
     val testerNote: String,
     val verdict: String,            // NOT RUN, PASS, FAIL, INCONCLUSIVE
     val modified: Boolean,
@@ -55,17 +55,19 @@ Every event has `seq` (int), `t` (ms since run start, monotonic), `at` (wall clo
 | `PhoneDetected` | atr, waitedMs |
 | `NoPhone` | waitedMs, skipped |
 | `Apdu` | stepId, label, command (hex), response (hex), sw, durationMs, gapBeforeMs, repeatIndex, expect (as in scenario), deviation (text or null), cryptogram, walletStatus (DF4B hex), manual (bool), editedFrom (original command hex, if edited) |
-| `ApduFailed` | stepId, label, command, error (`link_lost` and so on) |
+| `ApduFailed` | stepId, label, command, error (`link_lost` and so on), expect, deviation |
 | `Wait` | label, plannedMs, actualMs, critical, skipped, inTap |
 | `Field` | on (bool), method, reason (`step`, `lift_fallback`), ok, error |
-| `Lift` | result (`gone`, `stayed`, `skipped`, `unknown`), afterMs, commandsSent (for send until lift) |
+| `Lift` | result (`gone`, `stayed`, `skipped`, `unknown`, `left_while_sending`, `not_lifted`), afterMs, commandsSent (for send until lift) |
 | `Message` | text |
 | `Note` | text (runner notes, for example "GPO data: built from the card's request ...") |
 | `Warning` | text |
 | `Breakpoint` | stepId, action (`send`, `edit`, `skip`, `continue`, `stop`), pausedMs |
 | `OutcomeAsked` | outcomeId, question |
 
-Bytes are stored as uppercase hex without spaces. Times in milliseconds with one decimal.
+Bytes are stored as uppercase hex without spaces. Times in milliseconds with one decimal. In `Apdu`, `response` holds the response data only; the status word is in `sw`.
+
+As built (P1): the model lives in `core/trace` (`Trace.kt`). `Breakpoint` is added in P2. Outcome questions are asked after the run (also for outcomes with `ask_after`), so `OutcomeAsked` is not recorded yet.
 
 ## 3. Verdict and problems
 Calculated by core-scenario from the run (rules in 01-product-spec.md section 7.2) and stored in the run, so reports do not need the scenario code. If the calculation changes in a later version, the stored verdict is kept and the viewer shows a note if a recalculation would differ.

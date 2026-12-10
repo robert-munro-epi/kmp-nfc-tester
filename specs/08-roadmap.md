@@ -22,6 +22,12 @@ Each phase ends with a usable app and its own acceptance check.
 - core-trace: session files, Markdown export.
 - Desktop packaging: unsigned. Run from IntelliJ (`./gradlew :app:desktop:run`) or build a DMG with the Compose Desktop `packageDmg` task (bundled runtime). Testers open the unsigned DMG app the first time with right click, Open (or allow it in System Settings, Privacy and Security). Signing and notarisation can be added later.
 - **Done when**: a tester runs all 9 scenarios on a real iPhone with an ACR122U and gets the same verdicts as the Python tool for the same app build (side by side session). Python stays available until then.
+- As built:
+  - `core/trace` (model, recorder, session JSON, Markdown report), `ScenarioRunner` with `RunAssembler` and verdicts in `core/scenario`, and `transport/pcsc` (JVM) with the ACR122U, ACR1552U, uTrust 3700 F and generic profiles.
+  - Spike: `./gradlew :transport:pcsc:spike --console=plain` (optional `-Preader="<name>"`). First check: `javax.smartcardio` finds the ACR122U on macOS without extra settings. The rest of the checklist still needs a phone on the reader.
+  - The desktop app sets `t0GetResponse` and `t1GetResponse` to false and the macOS PC/SC library path at start. Reader choice: "USB reader (PC/SC)" or "Demo (simulated wallet)" (places and lifts a simulated phone, automatically or with buttons).
+  - Run screen: start panel (instructions, parameters), status banner with countdown, Skip and Stop, live timeline (click an APDU for the raw bytes), then outcome questions, note, Save and verdict. Saving rewrites the session JSON and Markdown in `reports/`.
+  - Not yet: reader picker when several readers are connected, reports on Android, outcome questions in the middle of a run (`ask_after`).
 
 ### P2 Debugging tools
 - Full timeline (collapsed repeats, gap indicator, filters, search, copy).
@@ -86,6 +92,7 @@ Hardware behaviour can only be confirmed on hardware. Anything not confirmed sta
 5. TTQ, CTQ and IAD decoders: best effort for now. Scheme docs for Bancontact, Cartes Bancaires, Girocard, Mastercard and Visa exist internally as restricted content and are never added to the repo; decoders can be written from them in our own words (04-emv-engine.md section 7.1).
 6. Python tool: kept in sync. Scenario or behaviour changes are made in both the Python tool and the KMP app (Python scenarios in the old format, KMP in the new one) until P1 parity is signed off. Then the Python tool is frozen.
 7. UI: 06-ui-ux.md is a starting point. The UI is refined iteratively with each phase, based on use with real phones.
+8. Phones under test: the wallet runs on iPhone and Android. Every scenario expects the same outcome on both. Phone specific details in outcome labels go in brackets (01-product-spec.md section 7.1). The session records the phone OS, and the report shows it on the Phone line, like the Python report.
 
 ## 5. Open questions
 
