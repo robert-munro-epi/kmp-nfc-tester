@@ -1,0 +1,162 @@
+{
+  "exact": {
+    "9000": {
+      "meaning": "Success",
+      "category": "success"
+    },
+    "6200": {
+      "meaning": "Warning: no information given, data unchanged",
+      "category": "warning"
+    },
+    "6281": {
+      "meaning": "Warning: part of the returned data may be corrupted",
+      "category": "warning"
+    },
+    "6283": {
+      "meaning": "Warning: selected file or application is blocked",
+      "category": "warning"
+    },
+    "6300": {
+      "meaning": "Warning: authentication failed",
+      "category": "warning"
+    },
+    "6400": {
+      "meaning": "Error: state of memory unchanged",
+      "category": "error"
+    },
+    "6581": {
+      "meaning": "Error: memory failure",
+      "category": "error"
+    },
+    "6700": {
+      "meaning": "Wrong length (Lc or data length)",
+      "category": "error"
+    },
+    "6881": {
+      "meaning": "Logical channel not supported",
+      "category": "error"
+    },
+    "6882": {
+      "meaning": "Secure messaging not supported",
+      "category": "error"
+    },
+    "6981": {
+      "meaning": "Command incompatible with file structure",
+      "category": "error"
+    },
+    "6982": {
+      "meaning": "Security status not satisfied",
+      "category": "error"
+    },
+    "6983": {
+      "meaning": "Authentication method blocked",
+      "category": "error"
+    },
+    "6984": {
+      "meaning": "Referenced data invalidated",
+      "category": "error"
+    },
+    "6985": {
+      "meaning": "Conditions of use not satisfied",
+      "category": "error"
+    },
+    "6986": {
+      "meaning": "Command not allowed (no current file)",
+      "category": "error"
+    },
+    "6A80": {
+      "meaning": "Incorrect data in the command",
+      "category": "error"
+    },
+    "6A81": {
+      "meaning": "Function not supported",
+      "category": "error"
+    },
+    "6A82": {
+      "meaning": "File or application not found",
+      "category": "error"
+    },
+    "6A83": {
+      "meaning": "Record not found",
+      "category": "error"
+    },
+    "6A86": {
+      "meaning": "Incorrect P1 or P2",
+      "category": "error"
+    },
+    "6A88": {
+      "meaning": "Referenced data not found",
+      "category": "error"
+    },
+    "6B00": {
+      "meaning": "Wrong P1 or P2",
+      "category": "error"
+    },
+    "6D00": {
+      "meaning": "Instruction (INS) not supported",
+      "category": "error"
+    },
+    "6E00": {
+      "meaning": "Class (CLA) not supported",
+      "category": "error"
+    },
+    "6F00": {
+      "meaning": "No precise diagnosis",
+      "category": "error"
+    }
+  },
+  "patterns": {
+    "61XX": {
+      "meaning": "Success, more data available: send GET RESPONSE with Le = SW2",
+      "category": "success"
+    },
+    "6CXX": {
+      "meaning": "Wrong Le: resend with Le = SW2",
+      "category": "error"
+    },
+    "63CX": {
+      "meaning": "Warning: verification failed, X tries left",
+      "category": "warning"
+    },
+    "62XX": {
+      "meaning": "Warning, data unchanged",
+      "category": "warning"
+    },
+    "63XX": {
+      "meaning": "Warning, data changed",
+      "category": "warning"
+    },
+    "64XX": {
+      "meaning": "Execution error, data unchanged",
+      "category": "error"
+    },
+    "65XX": {
+      "meaning": "Execution error, data changed",
+      "category": "error"
+    },
+    "67XX": {
+      "meaning": "Wrong length",
+      "category": "error"
+    },
+    "68XX": {
+      "meaning": "Function in CLA not supported",
+      "category": "error"
+    },
+    "69XX": {
+      "meaning": "Command not allowed",
+      "category": "error"
+    },
+    "6AXX": {
+      "meaning": "Wrong parameters",
+      "category": "error"
+    }
+  },
+  "context": {
+    "A8:6985": "GPO refused: the wallet does not accept this GPO now (for example a second GPO in the same tap). The phone's session is now dead; later commands in this tap will fail.",
+    "B2:6985": "READ RECORD refused: usually sent before a successful GPO. The phone's session is now dead.",
+    "AE:6985": "GENERATE AC refused. The phone's session is now dead.",
+    "A4:6A82": "Application not found. On iOS this may be answered by the system without reaching the wallet app.",
+    "A8:6700": "GPO data length does not match the card's PDOL.",
+    "A4:6985": "SELECT refused. The phone's session is now dead."
+  }
+}

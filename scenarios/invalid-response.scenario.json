@@ -1,0 +1,60 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "invalid-response",
+  "number": 3,
+  "title": "Invalid response",
+  "summary": "Valid start, then malformed and unsupported commands: GPO without terminal data (6700), unsupported INS (6D00) and unsupported CLA (6E00). The reader cannot forge the phone's replies, so this sends invalid commands, not invalid responses.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "card_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "SELECT AID CB",
+          "hex": "00A4040007A000000042601000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "GPO with empty PDOL data",
+          "hex": "80A80000028300",
+          "expect": {
+            "sw": "6700"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "Unsupported INS",
+          "hex": "00FF000000",
+          "expect": {
+            "sw": "6D00"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "Unsupported CLA",
+          "hex": "A0A4040000",
+          "expect": {
+            "sw": "6E00"
+          }
+        }
+      ]
+    }
+  ]
+}

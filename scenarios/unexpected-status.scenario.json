@@ -1,0 +1,52 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "unexpected-status",
+  "number": 7,
+  "title": "Unexpected status",
+  "summary": "An unknown AID (6A82), then a READ RECORD before GPO (6985). The phone cannot be made to return arbitrary status words, so they are provoked with bad commands. The unknown AID may be answered by iOS without reaching the app; the READ RECORD before GPO is the real trigger.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "card_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "Unknown AID",
+          "hex": "00A4040007A000000000DEAD00",
+          "expect": {
+            "sw": "6A82"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "SELECT AID CB",
+          "hex": "00A4040007A000000042601000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "READ RECORD before GPO",
+          "hex": "00B2011400",
+          "expect": {
+            "sw": "6985"
+          }
+        }
+      ]
+    }
+  ]
+}

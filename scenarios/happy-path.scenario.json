@@ -1,0 +1,56 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "happy-path",
+  "number": 0,
+  "title": "Happy path",
+  "summary": "Full valid payment: SELECT PPSE, SELECT AID, GPO (10.00 EUR), READ RECORDs and GENERATE AC. Confirms the setup works before any error case.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "success"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "read_records",
+          "fallback_afl": "1001010018020400",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "generate_ac",
+          "fallback_data": "000000001000000000000000025000000000000978261120001A2B3C4D2200000010502954657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "success",
+    "label": "Payment completed (happy path)",
+    "expectable": true
+  },
+  {
+    "id": "timeout",
+    "label": "Timeout screen shown",
+    "expectable": true
+  },
+  {
+    "id": "generic_error",
+    "label": "'Something went wrong', NFC sheet dismissed with red exclamation mark",
+    "expectable": true
+  },
+  {
+    "id": "card_error",
+    "label": "'Card error', NFC sheet dismissed with red exclamation mark",
+    "expectable": true
+  },
+  {
+    "id": "action_required",
+    "label": "'Wallet action required': NFC sheet dismissed with red exclamation mark, asked for Face ID or passcode again, then 'Hold near reader'",
+    "expectable": true
+  },
+  {
+    "id": "nothing",
+    "label": "Nothing changed, still on 'Hold near reader'",
+    "expectable": false
+  },
+  {
+    "id": "other",
+    "label": "Something else (describe it next)",
+    "expectable": false,
+    "note_required": true
+  }
+]

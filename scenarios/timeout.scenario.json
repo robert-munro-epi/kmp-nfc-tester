@@ -1,0 +1,28 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "timeout",
+  "number": 1,
+  "title": "Timeout",
+  "summary": "The reader stays completely idle. The phone shows 'Hold near reader' and is never placed on the reader, so the app's own timeout runs.",
+  "notes": "The app should time out after about 60 s. The reader sends nothing and does not switch its field, so the app's reaction is its own. Not placing the phone on the reader is the test.",
+  "status": "confirmed",
+  "instructions": [
+    "On the phone, open the Epi card payment screen so the NFC sheet says 'Hold near reader'.",
+    "Keep the phone away from the reader. Do not place it on the reader at any point.",
+    "Press Start. Watch the phone for about 60 s, and press Skip once the timeout shows."
+  ],
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "timeout"
+    }
+  ],
+  "flow": [
+    {
+      "type": "wait",
+      "label": "Wait for the app's timeout",
+      "duration_ms": 75000
+    }
+  ]
+}

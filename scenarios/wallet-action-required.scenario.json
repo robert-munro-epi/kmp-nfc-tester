@@ -1,0 +1,157 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "wallet-action-required",
+  "number": 8,
+  "title": "Wallet action required",
+  "summary": "The Face ID expires before the payment. Tap 1 ends early with an error, 'Try again' keeps the old Face ID, and tap 2 comes more than 60 s after it. The wallet should refuse the payment (AAC, CDCVM required) and the app should ask for Face ID again. Tap 3 then sends the same payment again. There are three taps in total.",
+  "notes": "The reader only checks that the wallet answered tap 2 with AAC and wallet status DF4B 'CDCVM required'. If it answers with an ARQC the Face ID was still valid (for example 'Try again' asked for Face ID, or a wait was skipped), and the run is reported as inconclusive. If that happens even with the full waits, the wallet may check the Face ID only when the session starts. Not yet confirmed on a phone.",
+  "status": "unconfirmed",
+  "tags": [
+    "cdcvm"
+  ],
+  "environments": [
+    "INT"
+  ],
+  "instructions": [
+    "Use an INT build (STG tokens: one Face ID covers one payment for 60 s, whatever the amount). Dev/QA tokens allow 300 s and 5 payments under 100 EUR, so this cannot trigger there.",
+    "Press Start first. The reader then waits for the phone.",
+    "On the phone, open the card payment screen and do Face ID, then place the phone on the reader straight away (tap 1 of 3).",
+    "Then follow the instructions on screen. You will be asked to lift the phone after each tap. The whole run takes about 2 minutes. Skipping a wait spoils the timing."
+  ],
+  "outcomes": [
+    {
+      "id": "tap2",
+      "question": "What did the app show after tap 2 (the payment the wallet refused)?",
+      "expected": "action_required"
+    },
+    {
+      "id": "final",
+      "question": "What did the app show after tap 3?",
+      "expected": "success"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "id": "tap1",
+      "label": "Tap 1 of 3",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        }
+      ]
+    },
+    {
+      "type": "wait",
+      "label": "Phone away, before Try again",
+      "duration_ms": 40000,
+      "critical": true,
+      "message": "Keep the phone away from the reader. The app should show 'Something went wrong' and 'Try again'. Do not touch the app yet."
+    },
+    {
+      "type": "wait",
+      "label": "Phone away, after Try again",
+      "duration_ms": 40000,
+      "critical": true,
+      "message": "NOW tap 'Try again' in the app. It should NOT ask for Face ID. Keep the phone away from the reader."
+    },
+    {
+      "type": "tap",
+      "id": "tap2",
+      "label": "Tap 2 of 3",
+      "prompt": "Tap 2 of 3: place the phone on the reader NOW.",
+      "wait_for_phone_s": 60,
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "read_records",
+          "fallback_afl": "1001010018020400",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "generate_ac",
+          "fallback_data": "000000001000000000000000025000000000000978261120001A2B3C4D2200000010502954657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000",
+            "cryptogram": "AAC",
+            "wallet_flags": [
+              "cdcvm_required"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "type": "wait",
+      "label": "Before tap 3",
+      "duration_ms": 4000,
+      "message": "Tap 3 of 3: the app should now ask for Face ID. Do it, and when it shows 'Hold near reader' place the phone on the reader again."
+    },
+    {
+      "type": "tap",
+      "id": "tap3",
+      "label": "Tap 3 of 3",
+      "wait_for_phone_s": 60,
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "read_records",
+          "fallback_afl": "1001010018020400",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "generate_ac",
+          "fallback_data": "000000001000000000000000025000000000000978261120001A2B3C4D2200000010502954657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+# 08 Roadmap, test strategy and risks
+
+Status: draft
+
+## 1. Phases
+
+Each phase ends with a usable app and its own acceptance check.
+
+### P0 Foundations
+- Gradle KMP project skeleton as in 02-architecture.md (modules, version catalogue, CI build for desktop and Android, lint).
+- core-emv: TLV, DOL, AFL, command builders, CardState, AID choice, status word and tag dictionaries (first version covering every tag in the Python reports), decoders for AIP, AFL, CID, DF4B.
+- core-transport: interface, `FakeTransport` with the simulated Epi wallet, `ReplayTransport`.
+- core-scenario: model, loader, validator, migration of the 9 Python scenarios into `scenarios/`.
+- **Done when**: all unit tests pass, including golden tests against the Python behaviour (section 2), and the 9 scenarios load and validate.
+- As built: modules `core/emv`, `core/transport` (interface, fakes and replay live here), `core/scenario`, `ui` (read only scenario list) and `app/desktop`, `app/android`. `transport-pcsc`, `transport-android` and `core-trace` are created in the phase that fills them (P1, P3, P1). No lint plugin yet.
+
+### P1 macOS parity with the Python tool
+- Spike first: confirm the hardware rules of 03-transport.md section 3.2 with `javax.smartcardio` on the bundled JDK (presence without APDU, stale connection after field cycle, PN532 field commands, escape control code). Decide on jnasmartcardio if needed.
+- transport-pcsc with reader profiles: ACR122U first, then uTrust 3700 F and ACR1552U (03-transport.md section 3.4). The spike also runs the uTrust 3700 F checklist, since it may turn out to be the better reference reader.
+- ScenarioRunner with all Python behaviour: taps, lifts with field cycle fallback, send until lift, waits with skip, critical waits, field off and on, reconnect once after a field cycle, problems and verdicts.
+- UI: header with device and session, scenario list, run screen with status banner, basic live timeline, outcome questions, verdict.
+- core-trace: session files, Markdown export.
+- Desktop packaging: unsigned. Run from IntelliJ (`./gradlew :app:desktop:run`) or build a DMG with the Compose Desktop `packageDmg` task (bundled runtime). Testers open the unsigned DMG app the first time with right click, Open (or allow it in System Settings, Privacy and Security). Signing and notarisation can be added later.
+- **Done when**: a tester runs all 9 scenarios on a real iPhone with an ACR122U and gets the same verdicts as the Python tool for the same app build (side by side session). Python stays available until then.
+
+### P2 Debugging tools
+- Full timeline (collapsed repeats, gap indicator, filters, search, copy).
+- Inspector: hex view linked to the TLV tree, tag dictionary cards, all decoders of 04-emv-engine.md section 7, DOL tables, card summary.
+- Step and breakpoint modes, edit and send, modified runs.
+- APDU console with builders.
+- Reports screen, open JSON files, JSON export with masking.
+- **Done when**: a developer can find, from a saved trace only, which DOL value was sent in GENERATE AC and what each DF4B and CID bit meant, and can pause before GENERATE AC with a card on the reader, change the amount and send.
+
+### P3 Android terminal
+- transport-android with reader mode and IsoDep.
+- Hardware checks with an iPhone running the Epi app on top of an Android phone: link stability, lift detection without APDUs (03-transport.md 4.4), timings.
+- Capability aware scenario list and runner (04 shown as desktop only).
+- Android UI layouts (stacked navigation, share sheet export).
+- Optional: experimental field emulation behind a setting, only if verified.
+- **Done when**: scenarios 00, 01, 02, 03, 05, 06, 07 give the same verdicts on Android as on macOS for the same app build.
+
+### P4 Authoring
+- Visual scenario editor (form and JSON views, validation, platform check, run draft).
+- Import and export of scenario files.
+- `ask_after` support for questions asked mid flow.
+- **Done when**: a QA lead creates a new scenario in the editor only, runs it on both platforms, and exports the report.
+
+### Later (not planned)
+- Windows and Linux desktop builds (PC/SC already portable; mostly control code and driver checks).
+- Side by side comparison of two runs.
+- iOS viewer for traces and reports.
+- PDF export (dropped for now; print to PDF from an HTML rendering would avoid a library).
+
+## 2. Test strategy
+
+| Level | What | Where |
+| --- | --- | --- |
+| Unit | TLV, DOL, AFL, command builders, decoders, dictionaries | core-emv commonTest |
+| Golden (parity with Python) | For the same inputs (DOLs, AFLs, PPSE replies from the Python reports, fixed clock and random), the Kotlin builders produce the same bytes as `emv.py`. Expected values are generated once by a small script run against the Python code and stored as fixtures | core-emv commonTest |
+| Scenario | Loader, validator (each rule with a failing example), migration of the 9 Python files | core-scenario commonTest |
+| Runner | Each scenario against `FakeTransport` profiles: happy wallet, wallet that refuses everything with 6A81, phone lifted early, phone never lifted, field control refused, stale connection after field cycle, no phone for tap 2. Checks run status, problems and verdict | core-scenario commonTest with kotlinx-coroutines-test virtual time |
+| Trace | JSON round trip, Markdown output snapshot | core-trace commonTest |
+| UI | Screenshot or semantic tests for timeline, inspector and run screen fed from `ReplayTransport` | ui tests (desktop) |
+| Hardware | Manual checklist per release: each scenario on macOS with ACR122U (and uTrust 3700 F, ACR1552U when available) and on Android, with a real iPhone and the Epi app. Results saved in `reports/` and committed | QA |
+
+Hardware behaviour can only be confirmed on hardware. Anything not confirmed stays marked `unconfirmed` in scenarios and specs.
+
+## 3. Risks
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| `javax.smartcardio` on macOS behaves differently from pyscard (presence, reconnect, control codes) | P1 blocked or flaky | Spike first in P1; jnasmartcardio as fallback; bundle a fixed JDK |
+| ACR1552U field control not working with Apple's CCID driver | Scenario 04 and lift fallback unavailable on that reader | Already a known open point from Python; show clearly in device panel; ACR122U stays the reference reader |
+| Android reader mode cannot detect a lift without APDUs reliably | Taps on Android need a manual "Done" | Fallback flow defined in 03-transport.md 4.4 |
+| Android phone to iPhone link unstable (antenna placement) | Flaky runs on Android | Self test with repeated SELECT PPSE, placement tips |
+| Step mode is of limited use with iPhones (about 3 s silence ends the session) | Developers expect to pause freely | Clear warning; promote replay transport and cards for step debugging |
+| EMVCo copyright and restricted scheme documentation in dictionary texts or decoders | Legal, contractual | Own wording plus document and section references only; restricted documents never committed |
+| Sensitive data (tokens, cryptograms) in traces committed to `reports/` | Privacy, data in git history | Test wallets only; masking option for Markdown; privacy note on first save. Confirm with security that test tokens may be committed |
+
+## 4. Decisions (were open questions)
+
+1. PDF export: dropped. Markdown and JSON only.
+2. Shared scenarios and reports: committed to the repo `scenarios/` and `reports/` folders (02-architecture.md section 6).
+3. Android minimum: Android 15 (API 35).
+4. macOS app: unsigned for now, run from IntelliJ or built with `packageDmg`.
+5. TTQ, CTQ and IAD decoders: best effort for now. Scheme docs for Bancontact, Cartes Bancaires, Girocard, Mastercard and Visa exist internally as restricted content and are never added to the repo; decoders can be written from them in our own words (04-emv-engine.md section 7.1).
+6. Python tool: kept in sync. Scenario or behaviour changes are made in both the Python tool and the KMP app (Python scenarios in the old format, KMP in the new one) until P1 parity is signed off. Then the Python tool is frozen.
+7. UI: 06-ui-ux.md is a starting point. The UI is refined iteratively with each phase, based on use with real phones.
+
+## 5. Open questions
+
+None at the moment.

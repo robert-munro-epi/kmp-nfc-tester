@@ -1,0 +1,53 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "card-removal",
+  "number": 2,
+  "title": "Card removal",
+  "summary": "Valid start (SELECT PPSE, SELECT AID), then the tester lifts the phone while the reader keeps sending SELECT AID every 0.5 s, like pulling the phone away mid-payment. The RF field is never switched.",
+  "status": "confirmed",
+  "instructions": [
+    "Open the Epi app on the card payment screen so the NFC sheet says 'Hold near reader'.",
+    "Press Start, then place the phone on the reader within 120 s.",
+    "When the app says 'Lift the phone off the reader NOW', lift it straight away (within 15 s), then watch what the app shows."
+  ],
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "generic_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "end": "none",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "SELECT AID CB",
+          "hex": "00A4040007A000000042601000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "send_until_lift",
+          "label": "SELECT AID CB again",
+          "message": "Lift the phone off the reader NOW. The reader keeps talking to it until it is gone.",
+          "hex": "00A4040007A000000042601000",
+          "interval_ms": 500,
+          "timeout_s": 15,
+          "expect": {
+            "sw": "9000"
+          }
+        }
+      ]
+    }
+  ]
+}

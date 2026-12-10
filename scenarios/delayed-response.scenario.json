@@ -1,0 +1,70 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "delayed-response",
+  "number": 5,
+  "title": "Delayed response",
+  "summary": "Full valid payment, with extra latency before the reader sends GPO. This delays the reader's command; the phone's own response time cannot be changed.",
+  "notes": "Up to 2000 ms is tolerated. From about 3000 ms iOS ends the session and the app shows 'something went wrong', which is worth recording with a note.",
+  "status": "confirmed",
+  "parameters": [
+    {
+      "id": "gpo_delay_ms",
+      "label": "Delay before GPO in ms",
+      "type": "duration_ms",
+      "default": 2000,
+      "min": 0,
+      "max": 10000
+    }
+  ],
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "success"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "label": "GPO after the delay",
+          "delay_before_ms": "${gpo_delay_ms}",
+          "critical_delay": true,
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "read_records",
+          "fallback_afl": "1001010018020400",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "generate_ac",
+          "fallback_data": "000000001000000000000000025000000000000978261120001A2B3C4D2200000010502954657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        }
+      ]
+    }
+  ]
+}

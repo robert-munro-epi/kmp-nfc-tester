@@ -1,0 +1,88 @@
+[
+  {
+    "cla": "00",
+    "ins": "A4",
+    "name": "SELECT",
+    "ref": "B1 11.3"
+  },
+  {
+    "cla": "00",
+    "ins": "B2",
+    "name": "READ RECORD",
+    "ref": "B3 6.5.11"
+  },
+  {
+    "cla": "00",
+    "ins": "C0",
+    "name": "GET RESPONSE",
+    "ref": "B1 9.3.1.3"
+  },
+  {
+    "cla": "00",
+    "ins": "20",
+    "name": "VERIFY",
+    "ref": "B3 6.5.12"
+  },
+  {
+    "cla": "00",
+    "ins": "88",
+    "name": "INTERNAL AUTHENTICATE",
+    "ref": "B3 6.5.9"
+  },
+  {
+    "cla": "00",
+    "ins": "82",
+    "name": "EXTERNAL AUTHENTICATE",
+    "ref": "B3 6.5.4"
+  },
+  {
+    "cla": "00",
+    "ins": "84",
+    "name": "GET CHALLENGE",
+    "ref": "B3 6.5.6"
+  },
+  {
+    "cla": "80",
+    "ins": "A8",
+    "name": "GET PROCESSING OPTIONS",
+    "ref": "B3 6.5.8"
+  },
+  {
+    "cla": "80",
+    "ins": "AE",
+    "name": "GENERATE AC",
+    "ref": "B3 6.5.5"
+  },
+  {
+    "cla": "80",
+    "ins": "CA",
+    "name": "GET DATA",
+    "ref": "B3 6.5.7"
+  },
+  {
+    "cla": "80",
+    "ins": "2A",
+    "name": "COMPUTE CRYPTOGRAPHIC CHECKSUM"
+  },
+  {
+    "cla": "FF",
+    "ins": "00",
+    "p1": "48",
+    "name": "Reader: get firmware version (ACR122U)"
+  },
+  {
+    "cla": "FF",
+    "ins": "00",
+    "name": "Reader: direct transmit (PN532 command)"
+  },
+  {
+    "cla": "FF",
+    "ins": "C2",
+    "name": "Reader: PC/SC part 3 session command"
+  },
+  {
+    "cla": "FF",
+    "ins": "CA",
+    "name": "Reader: get UID or ATS"
+  }
+]

@@ -1,0 +1,52 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "repeated-command",
+  "number": 6,
+  "title": "Repeated command",
+  "summary": "SELECT AID and GPO are each sent twice. The phone accepts the second SELECT AID and rejects the second GPO with 6985.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "card_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "repeat": 2,
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "label": "GPO",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "label": "GPO again",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "6985"
+          }
+        }
+      ]
+    }
+  ]
+}

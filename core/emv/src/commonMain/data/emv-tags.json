@@ -1,0 +1,866 @@
+{
+  "4F": {
+    "name": "Application Identifier (AID), card",
+    "short": "AID",
+    "source": "card",
+    "format": "b",
+    "length": "5-16",
+    "templates": [
+      "61"
+    ],
+    "description": "Identifies the payment application (RID of 5 bytes plus a proprietary extension).",
+    "ref": "B3 Annex A"
+  },
+  "50": {
+    "name": "Application Label",
+    "source": "card",
+    "format": "ans",
+    "length": "1-16",
+    "templates": [
+      "61",
+      "A5"
+    ],
+    "description": "Short name of the application meant for display.",
+    "ref": "B3 Annex A"
+  },
+  "57": {
+    "name": "Track 2 Equivalent Data",
+    "source": "card",
+    "format": "b",
+    "length": "up to 19",
+    "templates": [
+      "70",
+      "77"
+    ],
+    "description": "PAN, expiry date, service code and discretionary data, as on track 2 of a magnetic stripe.",
+    "ref": "B3 Annex A"
+  },
+  "5A": {
+    "name": "Application Primary Account Number",
+    "short": "PAN",
+    "source": "card",
+    "format": "cn",
+    "length": "up to 10",
+    "templates": [
+      "70"
+    ],
+    "description": "PAN; for a wallet this is the token (DPAN).",
+    "ref": "B3 Annex A"
+  },
+  "5F20": {
+    "name": "Cardholder Name",
+    "source": "card",
+    "format": "ans",
+    "length": "2-26",
+    "templates": [
+      "70"
+    ],
+    "description": "Name of the cardholder.",
+    "ref": "B3 Annex A"
+  },
+  "5F24": {
+    "name": "Application Expiration Date",
+    "source": "card",
+    "format": "n",
+    "length": "3",
+    "templates": [
+      "70"
+    ],
+    "description": "Date after which the application expires (YYMMDD).",
+    "ref": "B3 Annex A"
+  },
+  "5F25": {
+    "name": "Application Effective Date",
+    "source": "card",
+    "format": "n",
+    "length": "3",
+    "templates": [
+      "70"
+    ],
+    "description": "Date from which the application may be used (YYMMDD).",
+    "ref": "B3 Annex A"
+  },
+  "5F28": {
+    "name": "Issuer Country Code",
+    "source": "card",
+    "format": "n",
+    "length": "2",
+    "templates": [
+      "70"
+    ],
+    "description": "Country of the issuer (ISO 3166 numeric).",
+    "ref": "B3 Annex A"
+  },
+  "5F2A": {
+    "name": "Transaction Currency Code",
+    "source": "terminal",
+    "format": "n",
+    "length": "2",
+    "description": "Currency of the transaction (ISO 4217 numeric).",
+    "ref": "B3 Annex A"
+  },
+  "5F2D": {
+    "name": "Language Preference",
+    "source": "card",
+    "format": "an",
+    "length": "2-8",
+    "templates": [
+      "A5"
+    ],
+    "description": "Preferred languages, 2 characters each (ISO 639).",
+    "ref": "B3 Annex A"
+  },
+  "5F34": {
+    "name": "Application PAN Sequence Number",
+    "short": "PSN",
+    "source": "card",
+    "format": "n",
+    "length": "1",
+    "templates": [
+      "70"
+    ],
+    "description": "Tells apart cards that share the same PAN.",
+    "ref": "B3 Annex A"
+  },
+  "61": {
+    "name": "Application Template (directory entry)",
+    "source": "card",
+    "format": "var",
+    "templates": [
+      "BF0C",
+      "70"
+    ],
+    "description": "One application offered by the card in the PPSE list.",
+    "ref": "B3 Annex A, BB 3.3"
+  },
+  "6F": {
+    "name": "File Control Information (FCI) Template",
+    "short": "FCI",
+    "source": "card",
+    "format": "var",
+    "description": "Wraps the answer to a SELECT: the selected name and its proprietary data.",
+    "ref": "B3 Annex A"
+  },
+  "70": {
+    "name": "Record Template",
+    "source": "card",
+    "format": "var",
+    "description": "Wraps the data of one record returned by READ RECORD.",
+    "ref": "B3 Annex A"
+  },
+  "77": {
+    "name": "Response Message Template Format 2",
+    "source": "card",
+    "format": "var",
+    "description": "Answer to GPO or GENERATE AC as a list of TLV objects.",
+    "ref": "B3 Annex A, B3 6.5.8.4"
+  },
+  "80": {
+    "name": "Response Message Template Format 1",
+    "source": "card",
+    "format": "b",
+    "description": "Answer to GPO (AIP then AFL) or GENERATE AC (CID, ATC, AC, IAD) as plain concatenated values.",
+    "ref": "B3 Annex A, B3 6.5.8.4"
+  },
+  "82": {
+    "name": "Application Interchange Profile",
+    "short": "AIP",
+    "source": "card",
+    "format": "b",
+    "length": "2",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "decoder": "aip",
+    "description": "What the card supports for this transaction (authentication methods, cardholder verification, risk management).",
+    "ref": "B3 Annex A, B3 C1"
+  },
+  "83": {
+    "name": "Command Template",
+    "source": "terminal",
+    "format": "b",
+    "description": "Wraps the PDOL data in the GPO command.",
+    "ref": "B3 Annex A, B3 6.5.8"
+  },
+  "84": {
+    "name": "Dedicated File (DF) Name",
+    "source": "card",
+    "format": "b",
+    "length": "5-16",
+    "templates": [
+      "6F"
+    ],
+    "description": "Name of the selected file or application; 2PAY.SYS.DDF01 for the PPSE, the AID otherwise.",
+    "ref": "B3 Annex A"
+  },
+  "87": {
+    "name": "Application Priority Indicator",
+    "source": "card",
+    "format": "b",
+    "length": "1",
+    "templates": [
+      "61",
+      "A5"
+    ],
+    "description": "Lower nibble is the priority (1 is highest); bit 8 set means the cardholder must confirm.",
+    "ref": "B3 Annex A, BB 3.3"
+  },
+  "8A": {
+    "name": "Authorisation Response Code",
+    "source": "issuer",
+    "format": "an",
+    "length": "2",
+    "description": "Result of the authorisation, from the issuer or the terminal.",
+    "ref": "B3 Annex A"
+  },
+  "8C": {
+    "name": "Card Risk Management Data Object List 1",
+    "short": "CDOL1",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "List of terminal data the card wants in the first GENERATE AC.",
+    "ref": "B3 Annex A, B3 5.4"
+  },
+  "8D": {
+    "name": "Card Risk Management Data Object List 2",
+    "short": "CDOL2",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "List of terminal data the card wants in the second GENERATE AC.",
+    "ref": "B3 Annex A, B3 5.4"
+  },
+  "8E": {
+    "name": "Cardholder Verification Method List",
+    "short": "CVM List",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Amounts X and Y, then the cardholder verification rules in order of preference.",
+    "ref": "B3 Annex A, B3 C3"
+  },
+  "8F": {
+    "name": "Certification Authority Public Key Index",
+    "source": "card",
+    "format": "b",
+    "length": "1",
+    "templates": [
+      "70"
+    ],
+    "description": "Which payment system public key the terminal must use.",
+    "ref": "B3 Annex A"
+  },
+  "90": {
+    "name": "Issuer Public Key Certificate",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Issuer public key, signed by the payment system.",
+    "ref": "B3 Annex A"
+  },
+  "91": {
+    "name": "Issuer Authentication Data",
+    "source": "issuer",
+    "format": "b",
+    "length": "8-16",
+    "description": "Data from the issuer for issuer authentication.",
+    "ref": "B3 Annex A"
+  },
+  "92": {
+    "name": "Issuer Public Key Remainder",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Part of the issuer public key that did not fit in the certificate.",
+    "ref": "B3 Annex A"
+  },
+  "93": {
+    "name": "Signed Static Application Data",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Static data signed by the issuer, for SDA.",
+    "ref": "B3 Annex A"
+  },
+  "94": {
+    "name": "Application File Locator",
+    "short": "AFL",
+    "source": "card",
+    "format": "var",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "decoder": "afl",
+    "description": "Which files (SFI) and records the terminal must read, and which are used for offline authentication.",
+    "ref": "B3 Annex A, B3 10.2"
+  },
+  "95": {
+    "name": "Terminal Verification Results",
+    "short": "TVR",
+    "source": "terminal",
+    "format": "b",
+    "length": "5",
+    "description": "Results of the terminal's checks during the transaction, one bit per finding.",
+    "ref": "B3 Annex A, B3 C5"
+  },
+  "9A": {
+    "name": "Transaction Date",
+    "source": "terminal",
+    "format": "n",
+    "length": "3",
+    "description": "Local date of the transaction (YYMMDD).",
+    "ref": "B3 Annex A"
+  },
+  "9B": {
+    "name": "Transaction Status Information",
+    "short": "TSI",
+    "source": "terminal",
+    "format": "b",
+    "length": "2",
+    "description": "Which processing functions the terminal performed.",
+    "ref": "B3 Annex A, B3 C6"
+  },
+  "9C": {
+    "name": "Transaction Type",
+    "source": "terminal",
+    "format": "n",
+    "length": "1",
+    "description": "Kind of transaction; 00 is a purchase.",
+    "ref": "B3 Annex A"
+  },
+  "9F02": {
+    "name": "Amount, Authorised (Numeric)",
+    "short": "Amount",
+    "source": "terminal",
+    "format": "n",
+    "length": "6",
+    "description": "Transaction amount in minor units.",
+    "ref": "B3 Annex A"
+  },
+  "9F03": {
+    "name": "Amount, Other (Numeric)",
+    "short": "Amount other",
+    "source": "terminal",
+    "format": "n",
+    "length": "6",
+    "description": "Secondary amount (cashback) in minor units.",
+    "ref": "B3 Annex A"
+  },
+  "9F07": {
+    "name": "Application Usage Control",
+    "short": "AUC",
+    "source": "card",
+    "format": "b",
+    "length": "2",
+    "templates": [
+      "70"
+    ],
+    "description": "Where and for what the issuer allows the application to be used (domestic, international, cash, goods, services).",
+    "ref": "B3 Annex A, B3 C2"
+  },
+  "9F08": {
+    "name": "Application Version Number, card",
+    "source": "card",
+    "format": "b",
+    "length": "2",
+    "templates": [
+      "70"
+    ],
+    "description": "Version of the application on the card.",
+    "ref": "B3 Annex A"
+  },
+  "9F09": {
+    "name": "Application Version Number, terminal",
+    "source": "terminal",
+    "format": "b",
+    "length": "2",
+    "description": "Version of the application in the terminal.",
+    "ref": "B3 Annex A"
+  },
+  "9F0A": {
+    "name": "Application Selection Registered Proprietary Data",
+    "short": "ASRPD",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "61",
+      "BF0C"
+    ],
+    "description": "Registered proprietary data used during application selection (ASRPD).",
+    "ref": "B3 Annex A, BB 3.3"
+  },
+  "9F0D": {
+    "name": "Issuer Action Code, Default",
+    "short": "IAC Default",
+    "source": "card",
+    "format": "b",
+    "length": "5",
+    "templates": [
+      "70"
+    ],
+    "description": "TVR bits that make the terminal decline if it cannot go online.",
+    "ref": "B3 Annex A, B3 10.7"
+  },
+  "9F0E": {
+    "name": "Issuer Action Code, Denial",
+    "short": "IAC Denial",
+    "source": "card",
+    "format": "b",
+    "length": "5",
+    "templates": [
+      "70"
+    ],
+    "description": "TVR bits that make the terminal decline without going online.",
+    "ref": "B3 Annex A, B3 10.7"
+  },
+  "9F0F": {
+    "name": "Issuer Action Code, Online",
+    "short": "IAC Online",
+    "source": "card",
+    "format": "b",
+    "length": "5",
+    "templates": [
+      "70"
+    ],
+    "description": "TVR bits that make the terminal go online.",
+    "ref": "B3 Annex A, B3 10.7"
+  },
+  "9F10": {
+    "name": "Issuer Application Data",
+    "short": "IAD",
+    "source": "card",
+    "format": "b",
+    "length": "up to 32",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "description": "Issuer and scheme specific data sent with the cryptogram. Format depends on the scheme.",
+    "ref": "B3 Annex A; scheme specs (restricted)"
+  },
+  "9F11": {
+    "name": "Issuer Code Table Index",
+    "source": "card",
+    "format": "n",
+    "length": "1",
+    "templates": [
+      "A5"
+    ],
+    "description": "Character set used for the preferred name.",
+    "ref": "B3 Annex A"
+  },
+  "9F12": {
+    "name": "Application Preferred Name",
+    "source": "card",
+    "format": "ans",
+    "length": "1-16",
+    "templates": [
+      "A5"
+    ],
+    "description": "Application name in the issuer's character set.",
+    "ref": "B3 Annex A"
+  },
+  "9F15": {
+    "name": "Merchant Category Code",
+    "short": "MCC",
+    "source": "terminal",
+    "format": "n",
+    "length": "2",
+    "description": "Type of business of the merchant (ISO 18245).",
+    "ref": "B3 Annex A"
+  },
+  "9F16": {
+    "name": "Merchant Identifier",
+    "source": "terminal",
+    "format": "ans",
+    "length": "15",
+    "description": "Identifies the merchant.",
+    "ref": "B3 Annex A"
+  },
+  "9F19": {
+    "name": "Token Requestor ID",
+    "source": "card",
+    "format": "n",
+    "description": "Identifies the token requestor (wallet).",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F1A": {
+    "name": "Terminal Country Code",
+    "source": "terminal",
+    "format": "n",
+    "length": "2",
+    "description": "Country of the terminal (ISO 3166 numeric).",
+    "ref": "B3 Annex A"
+  },
+  "9F1C": {
+    "name": "Terminal Identification",
+    "source": "terminal",
+    "format": "an",
+    "length": "8",
+    "description": "Identifies the terminal at the merchant.",
+    "ref": "B3 Annex A"
+  },
+  "9F1E": {
+    "name": "Interface Device Serial Number",
+    "source": "terminal",
+    "format": "an",
+    "length": "8",
+    "description": "Serial number of the terminal.",
+    "ref": "B3 Annex A"
+  },
+  "9F1F": {
+    "name": "Track 1 Discretionary Data",
+    "source": "card",
+    "format": "ans",
+    "templates": [
+      "70"
+    ],
+    "description": "Discretionary data from track 1.",
+    "ref": "B3 Annex A"
+  },
+  "9F21": {
+    "name": "Transaction Time",
+    "source": "terminal",
+    "format": "n",
+    "length": "3",
+    "description": "Local time of the transaction (HHMMSS).",
+    "ref": "B3 Annex A"
+  },
+  "9F24": {
+    "name": "Payment Account Reference",
+    "short": "PAR",
+    "source": "card",
+    "format": "an",
+    "length": "29",
+    "description": "Reference that links a token to its funding account (PAR).",
+    "ref": "B3 Annex A"
+  },
+  "9F25": {
+    "name": "Last 4 Digits of PAN",
+    "source": "card",
+    "format": "n",
+    "description": "Last four digits of the funding PAN.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F26": {
+    "name": "Application Cryptogram",
+    "short": "AC",
+    "source": "card",
+    "format": "b",
+    "length": "8",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "description": "The cryptogram (AAC, TC or ARQC) computed by the card.",
+    "ref": "B3 Annex A"
+  },
+  "9F27": {
+    "name": "Cryptogram Information Data",
+    "short": "CID",
+    "source": "card",
+    "format": "b",
+    "length": "1",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "decoder": "cid",
+    "description": "Type of cryptogram the card returned and whether advice is needed.",
+    "ref": "B3 Annex A, B3 6.5.5.4"
+  },
+  "9F2A": {
+    "name": "Kernel Identifier",
+    "source": "card",
+    "format": "b",
+    "length": "1-8",
+    "templates": [
+      "61"
+    ],
+    "description": "Which contactless kernel the application expects.",
+    "ref": "B3 Annex A, BB 3.3"
+  },
+  "9F32": {
+    "name": "Issuer Public Key Exponent",
+    "source": "card",
+    "format": "b",
+    "length": "1 or 3",
+    "templates": [
+      "70"
+    ],
+    "description": "Exponent of the issuer public key.",
+    "ref": "B3 Annex A"
+  },
+  "9F33": {
+    "name": "Terminal Capabilities",
+    "source": "terminal",
+    "format": "b",
+    "length": "3",
+    "description": "Card input, cardholder verification and security capabilities of the terminal.",
+    "ref": "B3 Annex A, B3 C3 (Annex A2 in Book 4)"
+  },
+  "9F34": {
+    "name": "Cardholder Verification Method Results",
+    "short": "CVM Results",
+    "source": "terminal",
+    "format": "b",
+    "length": "3",
+    "description": "Method performed, condition and result of cardholder verification.",
+    "ref": "B3 Annex A"
+  },
+  "9F35": {
+    "name": "Terminal Type",
+    "source": "terminal",
+    "format": "n",
+    "length": "1",
+    "description": "Environment, attendance and communication ability of the terminal; 22 is an attended, offline with online capability, merchant terminal.",
+    "ref": "B3 Annex A"
+  },
+  "9F36": {
+    "name": "Application Transaction Counter",
+    "short": "ATC",
+    "source": "card",
+    "format": "b",
+    "length": "2",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "description": "Counter the card increases for every transaction.",
+    "ref": "B3 Annex A"
+  },
+  "9F37": {
+    "name": "Unpredictable Number",
+    "short": "UN",
+    "source": "terminal",
+    "format": "b",
+    "length": "4",
+    "description": "Random value from the terminal, included in the cryptogram.",
+    "ref": "B3 Annex A"
+  },
+  "9F38": {
+    "name": "Processing Options Data Object List",
+    "short": "PDOL",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "A5"
+    ],
+    "description": "List of terminal data (tag and length) the card wants in GET PROCESSING OPTIONS.",
+    "ref": "B3 Annex A, B3 5.4"
+  },
+  "9F40": {
+    "name": "Additional Terminal Capabilities",
+    "source": "terminal",
+    "format": "b",
+    "length": "5",
+    "description": "Transaction types, input and output capabilities of the terminal.",
+    "ref": "B3 Annex A"
+  },
+  "9F42": {
+    "name": "Application Currency Code",
+    "source": "card",
+    "format": "n",
+    "length": "2",
+    "templates": [
+      "70"
+    ],
+    "description": "Currency of the application (ISO 4217 numeric).",
+    "ref": "B3 Annex A"
+  },
+  "9F44": {
+    "name": "Application Currency Exponent",
+    "source": "card",
+    "format": "n",
+    "length": "1",
+    "templates": [
+      "70"
+    ],
+    "description": "Number of decimals for the application currency.",
+    "ref": "B3 Annex A"
+  },
+  "9F46": {
+    "name": "ICC Public Key Certificate",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Card public key, signed by the issuer.",
+    "ref": "B3 Annex A"
+  },
+  "9F47": {
+    "name": "ICC Public Key Exponent",
+    "source": "card",
+    "format": "b",
+    "length": "1 or 3",
+    "templates": [
+      "70"
+    ],
+    "description": "Exponent of the card public key.",
+    "ref": "B3 Annex A"
+  },
+  "9F48": {
+    "name": "ICC Public Key Remainder",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Part of the card public key that did not fit in the certificate.",
+    "ref": "B3 Annex A"
+  },
+  "9F4A": {
+    "name": "Static Data Authentication Tag List",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "70"
+    ],
+    "description": "Tags to include in the data checked by offline data authentication.",
+    "ref": "B3 Annex A"
+  },
+  "9F4B": {
+    "name": "Signed Dynamic Application Data",
+    "short": "SDAD",
+    "source": "card",
+    "format": "b",
+    "templates": [
+      "77",
+      "80"
+    ],
+    "description": "Data signed by the card for DDA or CDA.",
+    "ref": "B3 Annex A"
+  },
+  "9F4C": {
+    "name": "ICC Dynamic Number",
+    "source": "card",
+    "format": "b",
+    "length": "2-8",
+    "description": "Number generated by the card for dynamic authentication.",
+    "ref": "B3 Annex A"
+  },
+  "9F4E": {
+    "name": "Merchant Name and Location",
+    "source": "terminal",
+    "format": "ans",
+    "length": "var",
+    "description": "Merchant name and location as text.",
+    "ref": "B3 Annex A"
+  },
+  "9F5D": {
+    "name": "Available Offline Spending Amount",
+    "source": "card",
+    "format": "n",
+    "description": "Offline balance some kernels return.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F66": {
+    "name": "Terminal Transaction Qualifiers",
+    "short": "TTQ",
+    "source": "terminal",
+    "format": "b",
+    "length": "4",
+    "description": "What the terminal supports and requires for this contactless transaction. Bit meanings are scheme specific.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F69": {
+    "name": "Card Authentication Related Data",
+    "source": "card",
+    "format": "b",
+    "description": "Data used for fast offline card authentication (fDDA). Format is scheme specific.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F6C": {
+    "name": "Card Transaction Qualifiers",
+    "short": "CTQ",
+    "source": "card",
+    "format": "b",
+    "length": "2",
+    "description": "What the card asks of the terminal for this contactless transaction. Bit meanings are scheme specific.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F6E": {
+    "name": "Form Factor Indicator / Third Party Data",
+    "source": "card",
+    "format": "b",
+    "description": "Scheme specific; meaning depends on the scheme (see the restricted scheme docs).",
+    "ref": "Scheme specs (restricted)"
+  },
+  "9F7C": {
+    "name": "Customer Exclusive Data",
+    "source": "card",
+    "format": "b",
+    "description": "Issuer data for the customer, scheme specific.",
+    "ref": "Scheme specs (restricted)"
+  },
+  "A5": {
+    "name": "FCI Proprietary Template",
+    "source": "card",
+    "format": "var",
+    "templates": [
+      "6F"
+    ],
+    "description": "Application data returned by a SELECT, such as label, priority and PDOL.",
+    "ref": "B3 Annex A"
+  },
+  "BF0C": {
+    "name": "FCI Issuer Discretionary Data",
+    "source": "card",
+    "format": "var",
+    "templates": [
+      "A5"
+    ],
+    "description": "Issuer specific SELECT data; in a PPSE reply it holds the list of applications (tag 61).",
+    "ref": "B3 Annex A, BB 3.3"
+  },
+  "C5": {
+    "name": "Proprietary data C5",
+    "source": "proprietary",
+    "format": "b",
+    "description": "Proprietary, seen in the Epi wallet's GPO answer. Meaning unknown.",
+    "ref": "none"
+  },
+  "DF20": {
+    "name": "Proprietary data DF20",
+    "source": "proprietary",
+    "format": "b",
+    "description": "Proprietary, seen in the Epi wallet's FCI. Meaning unknown.",
+    "ref": "none"
+  },
+  "DF4B": {
+    "name": "Wallet status (CPACE CHVS)",
+    "short": "CHVS",
+    "source": "proprietary",
+    "format": "b",
+    "length": "3",
+    "templates": [
+      "77"
+    ],
+    "decoder": "df4b",
+    "description": "Wallet status bytes in the GENERATE AC answer. Byte 2 holds the CDCVM flags used by the Epi tests.",
+    "ref": "Wero/CPACE spec (not in docs/), Epi code"
+  },
+  "DF61": {
+    "name": "Proprietary data DF61",
+    "source": "proprietary",
+    "format": "b",
+    "description": "Proprietary, seen in the Epi wallet's FCI. Meaning unknown.",
+    "ref": "none"
+  }
+}

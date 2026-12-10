@@ -1,0 +1,48 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "interrupted-transaction",
+  "number": 4,
+  "title": "Interrupted transaction",
+  "summary": "Valid flow up to and including GPO, then the field drops before the card data is read.",
+  "notes": "Like every error, the NFC sheet ends with a red exclamation mark, but the app shows 'Something went wrong', not 'Card error'.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "generic_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "fallback_aid": "A0000000426010",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "gpo",
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "field_off",
+          "label": "Stop halfway: field off",
+          "on_after_ms": 1500
+        }
+      ]
+    }
+  ]
+}
