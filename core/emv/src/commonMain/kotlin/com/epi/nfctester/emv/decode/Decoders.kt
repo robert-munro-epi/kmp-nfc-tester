@@ -15,6 +15,15 @@ object Decoders {
         "afl" to ::afl,
         "cid" to ::cid,
         "df4b" to ::walletStatus,
+        "tvr" to Tables.tvr::decode,
+        "tsi" to Tables.tsi::decode,
+        "auc" to Tables.auc::decode,
+        "ttq" to Tables.ttq::decode,
+        "ctq" to Tables.ctq::decode,
+        "cvm_list" to Cvm::list,
+        "cvm_results" to Cvm::results,
+        "track2" to ::track2,
+        "iad" to ::iad,
     )
 
     val ids: Set<String> get() = byId.keys
@@ -125,11 +134,4 @@ object Decoders {
         val set = byte and (1 shl (bit - 1)) != 0
         return DecodedField("byte $byteNumber bit $bit", if (set) "1" else "0", meaning, set)
     }
-
-    private fun raw(title: String, value: ByteArray, problem: String, reference: String?) = Decoded(
-        title = title,
-        summary = value.toHex(" ").ifEmpty { "empty" },
-        notes = listOf("Not decoded: $problem, got ${value.size}"),
-        reference = reference,
-    )
 }

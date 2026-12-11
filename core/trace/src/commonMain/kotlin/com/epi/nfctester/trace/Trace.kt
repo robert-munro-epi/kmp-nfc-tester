@@ -145,6 +145,8 @@ sealed interface TraceEvent {
         val walletStatus: String? = null,
         val manual: Boolean = false,
         val editedFrom: String? = null,
+        /** For GPO and GENERATE AC: where each DOL value came from, by tag (default, override, clock, random). */
+        val dolSources: Map<String, String>? = null,
     ) : TraceEvent
 
     @Serializable @SerialName("apdu_failed")
@@ -190,6 +192,19 @@ sealed interface TraceEvent {
 
     @Serializable @SerialName("outcome_asked")
     data class OutcomeAsked(val outcomeId: String, val question: String) : TraceEvent
+
+    /** The run paused before a command (step or breakpoint mode) and what the tester did. */
+    @Serializable @SerialName("breakpoint")
+    data class Breakpoint(val stepId: String? = null, val label: String, val action: BreakpointAction, val pausedMs: Double) : TraceEvent
+}
+
+@Serializable
+enum class BreakpointAction {
+    @SerialName("send") SEND,
+    @SerialName("edit") EDIT,
+    @SerialName("skip") SKIP,
+    @SerialName("continue") CONTINUE,
+    @SerialName("stop") STOP,
 }
 
 @Serializable

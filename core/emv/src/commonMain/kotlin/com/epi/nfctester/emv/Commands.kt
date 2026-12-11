@@ -43,3 +43,26 @@ object Commands {
     fun withData(header: ByteArray, data: ByteArray): ByteArray =
         header + byteArrayOf(data.size.toByte()) + data + byteArrayOf(0x00)
 }
+
+/** Hand edits of a built GPO or GENERATE AC command (06-ui-ux.md section 2.6). Lc is recalculated. */
+object DolEdit {
+    /** The DOL data inside the command: for GPO without the tag 83 wrapper. Empty if the command has none. */
+    fun data(apdu: ByteArray): ByteArray {
+        if (apdu.size < 5) return ByteArray(0)
+        val lc = apdu.u(4)
+        val body = apdu.copyOfRange(5, minOf(5 + lc, apdu.size))
+        return if (apdu.u(1) == 0xA8 && body.size >= 2 && body.u(0) == 0x83) body.copyOfRange(2, body.size) else body
+    }
+
+    /** The same command with new DOL data. */
+    fun rebuild(apdu: ByteArray, dolData: ByteArray): ByteArray {
+        val header = apdu.copyOfRange(0, 4)
+        return if (apdu.u(1) == 0xA8) Commands.gpo(dolData).let { header + it.copyOfRange(4, it.size) } else Commands.withData(header, dolData)
+    }
+
+    /** Replaces one entry's value; the value is fitted to the DOL length like a built value. */
+    fun replace(dol: ByteArray, dolData: ByteArray, tag: Long, value: ByteArray): ByteArray =
+        Dol.split(dol, dolData).fold(ByteArray(0)) { acc, (entry, old) ->
+            acc + if (entry.tag == tag) Dol.fit(entry.tag, value, entry.length) else old.copyOf(entry.length)
+        }
+}

@@ -51,4 +51,18 @@ interface ReportStore {
 
     /** Writes (or overwrites) `<baseName>.nfcsession.json` and `<baseName>.md`. Returns the Markdown path. */
     fun save(baseName: String, sessionJson: String, markdown: String): String
+
+    /** Saved sessions, newest first, by base name. */
+    fun list(): List<String> = emptyList()
+
+    /** The `.nfcsession.json` text of a saved session. */
+    fun read(baseName: String): String = error("Reading reports is not supported here")
+
+    /** Deletes both files of a session. */
+    fun delete(baseName: String) {}
+
+    /** Shows the files in the file manager (Finder), if the platform can. */
+    val canReveal: Boolean get() = false
+
+    fun reveal(baseName: String) {}
 }

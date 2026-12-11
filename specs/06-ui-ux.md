@@ -95,7 +95,7 @@ Every tag name links to a small dictionary card (description, format, source, re
 
 ### 2.6 Step-through and breakpoints
 - Mode selector before start and in the run toolbar: **Auto**, **Step** (pause before every command), **Breakpoints** (pause on steps marked `breakpoint`, and optionally on any deviation, or on a chosen SW).
-- Breakpoints can be toggled on timeline rows of the current scenario (they apply to the next runs in this session, not saved to the file unless done in the editor).
+- Breakpoints can be toggled on timeline rows of the current scenario (they apply to the next runs in this session, not saved to the file unless done in the editor). As built (P2): toggled with a dot before each command in the scenario's Flow list instead, see 08-roadmap.md.
 - When paused, a bar appears above the timeline:
   ```
   PAUSED before GENERATE AC   phone in field, silence 1.8 s (iOS ends the session at about 3 s)

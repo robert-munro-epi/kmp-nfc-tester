@@ -33,7 +33,8 @@
       "77"
     ],
     "description": "PAN, expiry date, service code and discretionary data, as on track 2 of a magnetic stripe.",
-    "ref": "B3 Annex A"
+    "ref": "B3 Annex A",
+    "decoder": "track2"
   },
   "5A": {
     "name": "Application Primary Account Number",
@@ -245,7 +246,8 @@
       "70"
     ],
     "description": "Amounts X and Y, then the cardholder verification rules in order of preference.",
-    "ref": "B3 Annex A, B3 C3"
+    "ref": "B3 Annex A, B3 C3",
+    "decoder": "cvm_list"
   },
   "8F": {
     "name": "Certification Authority Public Key Index",
@@ -316,7 +318,8 @@
     "format": "b",
     "length": "5",
     "description": "Results of the terminal's checks during the transaction, one bit per finding.",
-    "ref": "B3 Annex A, B3 C5"
+    "ref": "B3 Annex A, B3 C5",
+    "decoder": "tvr"
   },
   "9A": {
     "name": "Transaction Date",
@@ -333,7 +336,8 @@
     "format": "b",
     "length": "2",
     "description": "Which processing functions the terminal performed.",
-    "ref": "B3 Annex A, B3 C6"
+    "ref": "B3 Annex A, B3 C6",
+    "decoder": "tsi"
   },
   "9C": {
     "name": "Transaction Type",
@@ -371,7 +375,8 @@
       "70"
     ],
     "description": "Where and for what the issuer allows the application to be used (domestic, international, cash, goods, services).",
-    "ref": "B3 Annex A, B3 C2"
+    "ref": "B3 Annex A, B3 C2",
+    "decoder": "auc"
   },
   "9F08": {
     "name": "Application Version Number, card",
@@ -451,7 +456,8 @@
       "80"
     ],
     "description": "Issuer and scheme specific data sent with the cryptogram. Format depends on the scheme.",
-    "ref": "B3 Annex A; scheme specs (restricted)"
+    "ref": "B3 Annex A; scheme specs (restricted)",
+    "decoder": "iad"
   },
   "9F11": {
     "name": "Issuer Code Table Index",
@@ -621,7 +627,8 @@
     "format": "b",
     "length": "3",
     "description": "Method performed, condition and result of cardholder verification.",
-    "ref": "B3 Annex A"
+    "ref": "B3 Annex A",
+    "decoder": "cvm_results"
   },
   "9F35": {
     "name": "Terminal Type",
@@ -777,7 +784,8 @@
     "format": "b",
     "length": "4",
     "description": "What the terminal supports and requires for this contactless transaction. Bit meanings are scheme specific.",
-    "ref": "Scheme specs (restricted)"
+    "ref": "Scheme specs (restricted)",
+    "decoder": "ttq"
   },
   "9F69": {
     "name": "Card Authentication Related Data",
@@ -793,7 +801,8 @@
     "format": "b",
     "length": "2",
     "description": "What the card asks of the terminal for this contactless transaction. Bit meanings are scheme specific.",
-    "ref": "Scheme specs (restricted)"
+    "ref": "Scheme specs (restricted)",
+    "decoder": "ctq"
   },
   "9F6E": {
     "name": "Form Factor Indicator / Third Party Data",

@@ -3,7 +3,12 @@ package com.epi.nfctester.scenario.run
 import com.epi.nfctester.scenario.BundledScenarios
 import com.epi.nfctester.scenario.LoadResult
 import com.epi.nfctester.scenario.Scenario
+import com.epi.nfctester.emv.DolEdit
+import com.epi.nfctester.emv.hexToBytes
+import com.epi.nfctester.scenario.StepOp
+import com.epi.nfctester.trace.BreakpointAction
 import com.epi.nfctester.trace.LiftResult
+import com.epi.nfctester.trace.RunMode
 import com.epi.nfctester.trace.RunStatus
 import com.epi.nfctester.trace.TraceEvent
 import com.epi.nfctester.trace.Verdict
@@ -179,5 +184,48 @@ class ScenarioRunnerTest {
         assertEquals(Verdict.PASS, runRecord.verdict)
         assertEquals("happy-path", runRecord.scenarioSnapshot["id"]!!.let { (it as JsonPrimitive).content })
         assertEquals(definitions.first { it.id == "success" }.label, runRecord.outcomes.single().answerLabel)
+    }
+
+    @Test
+    fun breakpointBeforeGenerateAcCanChangeTheAmount() = runTest {
+        val fake = FakeTransport()
+        val paused = mutableListOf<String>()
+        val host = object : RunnerHost {
+            override suspend fun pause(command: PausedCommand): PauseDecision {
+                paused += command.label
+                val dol = command.dol ?: return PauseDecision.Send
+                val data = DolEdit.replace(dol, DolEdit.data(command.apdu), 0x9F02, "4242".hexToBytes())
+                return PauseDecision.SendEdited(DolEdit.rebuild(command.apdu, data))
+            }
+        }
+        val scenario = scenarios.getValue("happy-path")
+        val gacIndex = scenario.taps.first().steps.indexOfFirst { it.op == StepOp.GENERATE_AC }
+        val runner = ScenarioRunner(fake, scenario, host = host, timeSource = testScheduler.timeSource, mode = RunMode.BREAKPOINTS)
+        runner.breakpoints = setOf(ScenarioRunner.stepKey(0, gacIndex, scenario.taps.first().steps[gacIndex]))
+        val job = backgroundScope.tester(runner, fake)
+        val result = runner.run().also { job.cancel() }
+
+        assertEquals(1, paused.size, paused.toString())
+        val gac = result.apdus().last()
+        assertTrue(gac.command.contains("000000004242"), gac.command)
+        assertTrue(gac.editedFrom != null)
+        assertEquals(BreakpointAction.EDIT, result.events.mapNotNull { it.event as? TraceEvent.Breakpoint }.single().action)
+        assertTrue(result.modified)
+        assertEquals(Verdict.INCONCLUSIVE, verdict("happy-path", result, "success"))
+    }
+
+    @Test
+    fun stepModePausesBeforeEveryCommandAndContinueRunsOn() = runTest {
+        val fake = FakeTransport()
+        var pauses = 0
+        val host = object : RunnerHost {
+            override suspend fun pause(command: PausedCommand): PauseDecision = if (++pauses == 2) PauseDecision.Continue else PauseDecision.Send
+        }
+        val runner = ScenarioRunner(fake, scenarios.getValue("happy-path"), host = host, timeSource = testScheduler.timeSource, mode = RunMode.STEP)
+        val job = backgroundScope.tester(runner, fake)
+        val result = runner.run().also { job.cancel() }
+        assertEquals(2, pauses)
+        assertEquals(RunStatus.COMPLETED, result.status)
+        assertTrue(!result.modified)
     }
 }

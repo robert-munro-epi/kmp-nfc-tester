@@ -23,8 +23,11 @@ import com.epi.nfctester.scenario.TapFallback
 import com.epi.nfctester.scenario.TapItem
 import com.epi.nfctester.scenario.TerminalConfig
 import com.epi.nfctester.scenario.WaitItem
+import com.epi.nfctester.emv.dictionary.CommandNames
+import com.epi.nfctester.trace.BreakpointAction
 import com.epi.nfctester.trace.FieldReason
 import com.epi.nfctester.trace.LiftResult
+import com.epi.nfctester.trace.RunMode
 import com.epi.nfctester.trace.RunStatus
 import com.epi.nfctester.trace.TraceEvent
 import com.epi.nfctester.trace.TraceExpect
@@ -53,6 +56,32 @@ import kotlin.time.TimeSource
 interface RunnerHost {
     /** A message with `require_ack`: return when the tester pressed Continue. */
     suspend fun acknowledge(text: String) {}
+
+    /** Step or breakpoint mode: the runner waits here before sending [command] (06-ui-ux.md section 2.6). */
+    suspend fun pause(command: PausedCommand): PauseDecision = PauseDecision.Send
+}
+
+/** A built command waiting to be sent. [dol] is the card's DOL the data was built from, for the editor. */
+class PausedCommand(
+    /** [ScenarioRunner.stepKey] of the step. */
+    val stepKey: String,
+    val label: String,
+    val apdu: ByteArray,
+    val dol: ByteArray?,
+    val dolSources: Map<String, String>?,
+)
+
+sealed interface PauseDecision {
+    data object Send : PauseDecision
+
+    class SendEdited(val apdu: ByteArray) : PauseDecision
+
+    data object Skip : PauseDecision
+
+    /** Send, then run on to the next breakpoint. */
+    data object Continue : PauseDecision
+
+    data object Stop : PauseDecision
 }
 
 /** What the status banner shows (06-ui-ux.md section 2.3). */
@@ -66,6 +95,7 @@ sealed interface RunnerStatus {
     data class FieldCycle(val reason: String) : RunnerStatus
     data class Message(val text: String, val needsAck: Boolean) : RunnerStatus
     data class Finished(val status: RunStatus) : RunnerStatus
+    data class Paused(val command: PausedCommand) : RunnerStatus
 
     /** Whether a Skip button makes sense. */
     val skippable: Boolean get() = this is WaitingForPhone || this is Waiting || this is Lifting || this is SendingUntilLift
@@ -95,7 +125,17 @@ class ScenarioRunner(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     clock: Clock = Clock.System,
     private val terminalData: (TerminalSettings) -> TerminalData = { TerminalData(it) },
+    mode: RunMode = RunMode.AUTO,
 ) {
+    /** Can change during the run (Continue switches Step to Breakpoints). */
+    var mode: RunMode = mode
+
+    /** [stepKey]s to pause at in breakpoint mode, on top of the steps marked `breakpoint` in the file. */
+    var breakpoints: Set<String> = emptySet()
+
+    /** In breakpoint mode, also pause before the command after any deviation. */
+    var breakOnDeviation: Boolean = false
+
     val recorder = TraceRecorder(timeSource, clock)
 
     private val _status = MutableStateFlow<RunnerStatus>(RunnerStatus.Idle)
@@ -111,13 +151,15 @@ class ScenarioRunner(
     private val state = CardState()
     private var session: CardSession? = null
     private var afterFieldCycle = true
+    private var modified = false
+    private var deviationPending = false
 
     /** Skips the current countdown (phone wait, wait, lift wait, send until lift). */
     fun skip() {
         if (_status.value.skippable) skipRequested.value = true
     }
 
-    fun result(): RunResult = RunResult(runStatus, recorder.events.value, warnings.toList(), parameters)
+    fun result(): RunResult = RunResult(runStatus, recorder.events.value, warnings.toList(), parameters, modified)
 
     suspend fun run(): RunResult {
         try {
@@ -203,14 +245,14 @@ class ScenarioRunner(
         afterFieldCycle = true
         recorder.add(TraceEvent.PhoneDetected(found.atr?.toHex(), mark.ms()))
 
-        for (step in tap.steps) {
+        for ((stepIndex, step) in tap.steps.withIndex()) {
             step.message?.let { recorder.add(TraceEvent.Message(it)) }
             _status.value = RunnerStatus.Talking(step.displayLabel, step.message)
             step.delayBeforeMs?.let { delayBefore(step, resolve(it)) }
             when (step.op) {
                 StepOp.FIELD_OFF -> fieldOff(step)
                 StepOp.SEND_UNTIL_LIFT -> sendUntilLift(step)
-                else -> commands(step)
+                else -> commands(step, stepKey(index, stepIndex, step))
             }
         }
     }
@@ -226,22 +268,25 @@ class ScenarioRunner(
 
     // Commands
 
-    private class Planned(val label: String, val apdu: ByteArray)
+    private class Planned(val label: String, val apdu: ByteArray, val dol: DolOut? = null)
 
-    private suspend fun commands(step: Step) {
+    private class DolOut(val data: ByteArray, val dol: ByteArray?, val sources: Map<String, String>?)
+
+    private suspend fun commands(step: Step, key: String) {
         val planned = plan(step)
         if (planned.isEmpty()) return
         val expect = step.expect?.toTrace()
         ensureSession(planned.first().label, planned.first().apdu, expect)
         val times = step.repeat ?: 1
         repeat(times) { i ->
-            for (command in planned) {
+            for ((n, command) in planned.withIndex()) {
+                val apdu = gate(step, key, command, first = i == 0 && n == 0) ?: continue
                 val response = try {
-                    transmit(command.apdu)
+                    transmit(apdu)
                 } catch (e: LinkLost) {
                     recorder.add(
                         TraceEvent.ApduFailed(
-                            step.id, command.label, command.apdu.toHex(), "link_lost", expect,
+                            step.id, command.label, apdu.toHex(), "link_lost", expect,
                             Expectations.noAnswer(expect),
                         ),
                     )
@@ -249,28 +294,33 @@ class ScenarioRunner(
                     runStatus = RunStatus.LINK_LOST
                     throw Stop()
                 }
-                state.absorb(command.apdu, response.data, response.sw)
-                record(step, command, response, expect, repeatIndex = if (times > 1) i + 1 else null)
+                state.absorb(apdu, response.data, response.sw)
+                record(step, command, apdu, response, expect, repeatIndex = if (times > 1) i + 1 else null)
             }
         }
     }
 
-    private fun record(step: Step, command: Planned, response: ApduResponse, expect: TraceExpect?, repeatIndex: Int?) {
-        val isGac = command.apdu.size > 1 && (command.apdu[1].toInt() and 0xFF) == 0xAE
+    private fun record(step: Step, command: Planned, apdu: ByteArray, response: ApduResponse, expect: TraceExpect?, repeatIndex: Int?) {
+        val isGac = apdu.size > 1 && (apdu[1].toInt() and 0xFF) == 0xAE
+        val edited = !apdu.contentEquals(command.apdu)
         val gac = if (isGac && response.sw == 0x9000) GenerateAcResponse.parse(response.data) else null
+        val deviation = Expectations.deviation(expect, response, gac, checkCryptogram = isGac)
+        deviationPending = deviation != null
         recorder.add(
             TraceEvent.Apdu(
                 stepId = step.id,
                 label = command.label,
-                command = command.apdu.toHex(),
+                command = apdu.toHex(),
                 response = response.data.toHex(),
                 sw = response.sw,
                 durationMs = response.duration.inWholeMicroseconds / 1000.0,
                 repeatIndex = repeatIndex,
                 expect = expect,
-                deviation = Expectations.deviation(expect, response, gac, checkCryptogram = isGac),
+                deviation = deviation,
                 cryptogram = gac?.cryptogramType?.name,
                 walletStatus = gac?.walletStatus?.toHex(),
+                editedFrom = if (edited) command.apdu.toHex() else null,
+                dolSources = if (edited) null else command.dol?.sources,
             ),
         )
     }
@@ -289,8 +339,8 @@ class ScenarioRunner(
                 listOf(Planned("${prefix}SELECT AID ${aid.toHex()}", Commands.select(aid)))
             }
             StepOp.GPO -> {
-                val data = dolData(state.pdol, step, "GPO")
-                listOf(Planned("${prefix}GPO", Commands.gpo(data)))
+                val dol = dolData(state.pdol, step, "GPO")
+                listOf(Planned("${prefix}GPO", Commands.gpo(dol.data), dol))
             }
             StepOp.READ_RECORDS -> {
                 val afl = state.afl?.takeIf { it.isNotEmpty() }
@@ -303,18 +353,18 @@ class ScenarioRunner(
                     note("The card already returned its cryptogram in GPO, so GENERATE AC was skipped")
                     return emptyList()
                 }
-                val data = dolData(state.cdol1, step, "GENERATE AC")
+                val dol = dolData(state.cdol1, step, "GENERATE AC")
                 val type = step.request ?: CryptogramType.ARQC
-                listOf(Planned("${prefix}GENERATE AC${if (type != CryptogramType.ARQC) " ${type.name}" else ""}", Commands.generateAc(data, type)))
+                listOf(Planned("${prefix}GENERATE AC${if (type != CryptogramType.ARQC) " ${type.name}" else ""}", Commands.generateAc(dol.data, type), dol))
             }
             StepOp.FIELD_OFF, StepOp.SEND_UNTIL_LIFT -> emptyList()
         }
     }
 
-    private fun dolData(dol: ByteArray?, step: Step, what: String): ByteArray {
+    private fun dolData(dol: ByteArray?, step: Step, what: String): DolOut {
         if (dol == null) {
             note("$what data: the card did not list the data it needs, so the recorded data was used")
-            return step.fallbackData?.hexToBytes() ?: ByteArray(0)
+            return DolOut(step.fallbackData?.hexToBytes() ?: ByteArray(0), null, null)
         }
         val stepSettings = step.terminal?.let { settings(it) }
         val all = (scenario.terminal?.let { settings(it) } ?: TerminalSettings()).mergedWith(stepSettings)
@@ -324,7 +374,77 @@ class ScenarioRunner(
         if (build.unusedOverrides.isNotEmpty()) {
             note("Changed terminal values the card did not ask for (not sent): ${build.unusedOverrides.joinToString(", ") { tagHex(it) }}")
         }
-        return build.data
+        return DolOut(build.data, dol, build.entries.associate { it.tagHex to it.source.label })
+    }
+
+    /** Step and breakpoint mode: asks the host before sending. Returns the command to send, or null to skip it. */
+    private suspend fun gate(step: Step, key: String, command: Planned, first: Boolean): ByteArray? {
+        val pause = when (mode) {
+            RunMode.AUTO -> false
+            RunMode.STEP -> true
+            RunMode.BREAKPOINTS -> (first && (step.breakpoint == true || key in breakpoints)) || (breakOnDeviation && deviationPending)
+        }
+        if (!pause) return command.apdu
+        deviationPending = false
+        val paused = PausedCommand(key, command.label, command.apdu, command.dol?.dol, command.dol?.sources)
+        _status.value = RunnerStatus.Paused(paused)
+        val mark = timeSource.markNow()
+        val decision = host.pause(paused)
+        val action = when (decision) {
+            PauseDecision.Send -> BreakpointAction.SEND
+            is PauseDecision.SendEdited -> if (decision.apdu.contentEquals(command.apdu)) BreakpointAction.SEND else BreakpointAction.EDIT
+            PauseDecision.Skip -> BreakpointAction.SKIP
+            PauseDecision.Continue -> BreakpointAction.CONTINUE
+            PauseDecision.Stop -> BreakpointAction.STOP
+        }
+        recorder.add(TraceEvent.Breakpoint(step.id, command.label, action, mark.ms()))
+        _status.value = RunnerStatus.Talking(step.displayLabel, step.message)
+        return when (decision) {
+            PauseDecision.Send -> command.apdu
+            is PauseDecision.SendEdited -> decision.apdu.also { if (action == BreakpointAction.EDIT) modified = true }
+            PauseDecision.Skip -> {
+                modified = true
+                note("${command.label}: skipped by the tester")
+                null
+            }
+            PauseDecision.Continue -> {
+                mode = RunMode.BREAKPOINTS
+                command.apdu
+            }
+            PauseDecision.Stop -> {
+                runStatus = RunStatus.CANCELLED
+                note("The run was stopped by the tester")
+                throw Stop()
+            }
+        }
+    }
+
+    /**
+     * Sends a command typed in the APDU console while the run is paused (06-ui-ux.md section 2.7). It is
+     * recorded as manual and marks the run modified. Throws [LinkLost] if the phone is gone.
+     */
+    suspend fun sendManual(apdu: ByteArray): ApduResponse {
+        check(_status.value is RunnerStatus.Paused) { "Manual commands can only be sent while the run is paused" }
+        modified = true
+        val label = "Manual: ${CommandNames.nameOf(apdu)}"
+        val response = try {
+            transmit(apdu)
+        } catch (e: LinkLost) {
+            recorder.add(TraceEvent.ApduFailed(null, label, apdu.toHex(), "link_lost"))
+            throw e
+        }
+        state.absorb(apdu, response.data, response.sw)
+        recorder.add(
+            TraceEvent.Apdu(
+                label = label,
+                command = apdu.toHex(),
+                response = response.data.toHex(),
+                sw = response.sw,
+                durationMs = response.duration.inWholeMicroseconds / 1000.0,
+                manual = true,
+            ),
+        )
+        return response
     }
 
     private fun settings(c: TerminalConfig) = TerminalSettings(
@@ -436,7 +556,7 @@ class ScenarioRunner(
             }
             sent++
             state.absorb(apdu, response.data, response.sw)
-            record(step, Planned(step.displayLabel, apdu), response, expect, null)
+            record(step, Planned(step.displayLabel, apdu), apdu, response, expect, null)
             if (Expectations.deviation(expect, response, null, checkCryptogram = false) != null) throw Stop()
             delay(interval)
         }
@@ -567,5 +687,8 @@ class ScenarioRunner(
         const val LIFT_WAIT_S = 10
         val FIELD_CYCLE_OFF = 1500.milliseconds
         val COUNTDOWN_TICK = 250.milliseconds
+
+        /** Identifies a step for session breakpoints: its id, or its position such as `tap1.step5`. */
+        fun stepKey(tapIndex: Int, stepIndex: Int, step: Step): String = step.id ?: "tap${tapIndex + 1}.step${stepIndex + 1}"
     }
 }

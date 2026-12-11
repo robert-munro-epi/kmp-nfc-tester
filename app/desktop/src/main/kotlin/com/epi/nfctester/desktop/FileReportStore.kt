@@ -14,6 +14,28 @@ class FileReportStore(private val dir: File) : ReportStore {
         md.writeText(markdown)
         return md.path
     }
+
+    override fun list(): List<String> =
+        dir.listFiles { f -> f.name.endsWith(SUFFIX) }.orEmpty()
+            .sortedByDescending { it.lastModified() }
+            .map { it.name.removeSuffix(SUFFIX) }
+
+    override fun read(baseName: String): String = File(dir, baseName + SUFFIX).readText()
+
+    override fun delete(baseName: String) {
+        File(dir, baseName + SUFFIX).delete()
+        File(dir, "$baseName.md").delete()
+    }
+
+    override val canReveal: Boolean get() = System.getProperty("os.name").startsWith("Mac")
+
+    override fun reveal(baseName: String) {
+        ProcessBuilder("open", "-R", File(dir, baseName + SUFFIX).path).start()
+    }
+
+    private companion object {
+        const val SUFFIX = ".nfcsession.json"
+    }
 }
 
 /** The workspace is the repo checkout when the app runs from it, otherwise `~/NfcPaymentTester`. */

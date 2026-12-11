@@ -2,13 +2,18 @@ package com.epi.nfctester.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.epi.nfctester.emv.dictionary.CommandNames
+import com.epi.nfctester.emv.toHex
 import com.epi.nfctester.scenario.BundledScenarios
 import com.epi.nfctester.scenario.OutcomeDefinition
 import com.epi.nfctester.scenario.Parameter
 import com.epi.nfctester.scenario.ParameterType
 import com.epi.nfctester.scenario.Scenario
+import com.epi.nfctester.scenario.run.PauseDecision
+import com.epi.nfctester.scenario.run.PausedCommand
 import com.epi.nfctester.scenario.run.RunAssembler
 import com.epi.nfctester.scenario.run.RunResult
 import com.epi.nfctester.scenario.run.RunnerHost
@@ -16,11 +21,16 @@ import com.epi.nfctester.scenario.run.ScenarioRunner
 import com.epi.nfctester.trace.DeviceSnapshot
 import com.epi.nfctester.trace.MarkdownReport
 import com.epi.nfctester.trace.Run
+import com.epi.nfctester.trace.RunMode
 import com.epi.nfctester.trace.RunOutcome
 import com.epi.nfctester.trace.RunStatus
 import com.epi.nfctester.trace.SessionFile
 import com.epi.nfctester.trace.SessionInfo
 import com.epi.nfctester.trace.SessionJson
+import com.epi.nfctester.trace.TraceEvent
+import com.epi.nfctester.trace.TraceRecorder
+import com.epi.nfctester.transport.CardSession
+import com.epi.nfctester.transport.LinkLost
 import com.epi.nfctester.transport.NfcTransport
 import com.epi.nfctester.transport.ReaderMissing
 import com.epi.nfctester.transport.TransportException
@@ -35,7 +45,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /** Session details the tester types in (07-trace-and-reports.md section 2). */
 data class SessionDetails(
@@ -79,6 +91,25 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     /** Demo transport only: place and lift the simulated phone without the tester. */
     var autoPhone by mutableStateOf(true)
+
+    /** Mode for the next run (06-ui-ux.md section 2.6). */
+    var mode by mutableStateOf(RunMode.AUTO)
+
+    /** In breakpoint mode, also pause after a deviation. */
+    var breakOnDeviation by mutableStateOf(false)
+
+    /** Session breakpoints by scenario id ([ScenarioRunner.stepKey]s); not saved to the scenario file. */
+    val breakpoints = mutableStateMapOf<String, Set<String>>()
+
+    /** APDUs sent from the console while no run is going: the "manual session". */
+    val manual = ManualSession()
+
+    /** Console history, newest last. */
+    val history = mutableStateListOf<String>()
+    var consoleBusy by mutableStateOf(false)
+        private set
+    var consoleError by mutableStateOf<String?>(null)
+        private set
 
     val running: Boolean get() = active?.result == null && active != null
 
@@ -134,7 +165,10 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         if (running) return
         if (t is FakeTransport) t.lift()
         val run = ActiveRun(scenario, now(), RunAssembler.questions(scenario, outcomeDefinitions))
-        val runner = ScenarioRunner(t, scenario, parameters, host = run.host, clock = clock)
+        val runner = ScenarioRunner(t, scenario, parameters, host = run.host, clock = clock, mode = mode)
+        runner.breakpoints = breakpoints[scenario.id].orEmpty()
+        runner.breakOnDeviation = breakOnDeviation
+        run.mode = mode
         run.runner = runner
         active = run
         if (t is FakeTransport) run.demoJob = scope.launch { drivePhone(t, runner) }
@@ -169,7 +203,48 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
     fun skip() = active?.runner?.skip()
 
     fun stop() {
+        active?.pending?.decision?.complete(PauseDecision.Stop)
         active?.job?.cancel()
+    }
+
+    fun toggleBreakpoint(scenarioId: String, key: String) {
+        val now = breakpoints[scenarioId].orEmpty()
+        breakpoints[scenarioId] = if (key in now) now - key else now + key
+        active?.takeIf { it.scenario.id == scenarioId && it.result == null }?.runner?.breakpoints = breakpoints[scenarioId].orEmpty()
+    }
+
+    /** The tester's choice at a pause. */
+    fun decide(decision: PauseDecision) {
+        active?.pending?.decision?.complete(decision)
+    }
+
+    /**
+     * Sends a console command: inside the paused run, or in the manual session when no run is going. A phone
+     * must be on the reader; the manual session waits up to 5 s for one.
+     */
+    fun sendConsole(apdu: ByteArray) {
+        val t = transport ?: return
+        if (consoleBusy) return
+        val hex = apdu.toHex()
+        if (history.lastOrNull() != hex) history += hex
+        val run = active
+        consoleBusy = true
+        consoleError = null
+        scope.launch {
+            try {
+                when {
+                    run != null && run.pending != null -> run.runner.sendManual(apdu)
+                    running -> consoleError = "The run is busy. Pause it (Step or Breakpoints mode) to send commands."
+                    else -> manual.send(t, apdu)
+                }
+            } catch (e: TransportException) {
+                consoleError = e.message ?: e.toString()
+            } catch (e: IllegalStateException) {
+                consoleError = e.message
+            } finally {
+                consoleBusy = false
+            }
+        }
     }
 
     fun close() {
@@ -194,6 +269,7 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
             testerNote = run.note.trim(),
             startedAt = run.startedAt,
             finishedAt = run.finishedAt ?: now(),
+            mode = run.mode,
         )
         runs += assembled
         run.saved = assembled
@@ -261,6 +337,13 @@ class ActiveRun(val scenario: Scenario, val startedAt: String, questions: List<R
     var saved by mutableStateOf<Run?>(null)
         internal set
 
+    var mode: RunMode = RunMode.AUTO
+        internal set
+
+    /** Set while the runner waits before a command in step or breakpoint mode. */
+    var pending by mutableStateOf<PendingPause?>(null)
+        private set
+
     internal val host = object : RunnerHost {
         override suspend fun acknowledge(text: String) {
             val d = CompletableDeferred<Unit>()
@@ -271,5 +354,56 @@ class ActiveRun(val scenario: Scenario, val startedAt: String, questions: List<R
                 pendingAck = null
             }
         }
+
+        override suspend fun pause(command: PausedCommand): PauseDecision {
+            val p = PendingPause(command, TimeSource.Monotonic.markNow())
+            pending = p
+            try {
+                return p.decision.await()
+            } finally {
+                pending = null
+            }
+        }
+    }
+}
+
+class PendingPause(val command: PausedCommand, val since: TimeSource.Monotonic.ValueTimeMark) {
+    internal val decision = CompletableDeferred<PauseDecision>()
+}
+
+/** Commands sent from the console outside a run, with their own trace (06-ui-ux.md section 2.7). */
+class ManualSession {
+    var recorder by mutableStateOf(TraceRecorder())
+        private set
+    private var session: CardSession? = null
+
+    suspend fun send(transport: NfcTransport, apdu: ByteArray) {
+        val label = "Manual: ${CommandNames.nameOf(apdu)}"
+        val current = session ?: transport.awaitCard(5.seconds)?.also {
+            session = it
+            recorder.add(TraceEvent.PhoneDetected(it.atr?.toHex(), 0.0))
+        } ?: throw LinkLost("No phone or card on the reader")
+        val response = try {
+            current.transmit(apdu)
+        } catch (e: LinkLost) {
+            session = null
+            recorder.add(TraceEvent.ApduFailed(null, label, apdu.toHex(), "link_lost"))
+            throw e
+        }
+        recorder.add(
+            TraceEvent.Apdu(
+                label = label,
+                command = apdu.toHex(),
+                response = response.data.toHex(),
+                sw = response.sw,
+                durationMs = response.duration.inWholeMicroseconds / 1000.0,
+                manual = true,
+            ),
+        )
+    }
+
+    fun clear() {
+        recorder = TraceRecorder()
+        session = null
     }
 }

@@ -1,8 +1,18 @@
 package com.epi.nfctester.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import com.epi.nfctester.scenario.StepOp
+import com.epi.nfctester.scenario.run.ScenarioRunner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -25,7 +34,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -62,45 +70,74 @@ fun NfcTesterApp(platform: PlatformInfo) {
     DisposableEffect(controller) { onDispose { controller.transport?.close() } }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize()) {
-            ScenarioScreen(controller)
+            MainScreen(controller)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class Section(val label: String) { SCENARIOS("Scenarios"), CONSOLE("Console"), REPORTS("Reports") }
+
 @Composable
-private fun ScenarioScreen(controller: TesterController) {
+private fun MainScreen(controller: TesterController) {
     val platform = controller.platform
-    val entries = remember(platform) { ScenarioCatalog.bundled(platform) }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var section by rememberSaveable { mutableStateOf(Section.SCENARIOS) }
     var sessionOpen by remember { mutableStateOf(false) }
-    val current = entries.firstOrNull { it.fileName == selected }
 
     if (sessionOpen) SessionDialog(controller) { sessionOpen = false }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("NFC Payment Tester  ·  ${platform.name}") },
-                actions = { DeviceChip(controller) { sessionOpen = true } },
-            )
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "NFC Payment Tester  ·  ${platform.name}",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Section.entries.forEach { s ->
+                        FilterChip(selected = s == section, onClick = { section = s }, label = { Text(s.label) })
+                    }
+                    Spacer(Modifier.weight(1f))
+                    DeviceChip(controller) { sessionOpen = true }
+                }
+            }
         },
     ) { padding ->
-        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
-            val wide = maxWidth >= 840.dp
-            if (wide) {
-                Row(Modifier.fillMaxSize()) {
-                    ScenarioList(entries, selected, Modifier.width(380.dp).fillMaxHeight()) { selected = it }
-                    VerticalDivider()
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        if (current != null) EntryDetail(controller, current, onBack = null) else Hint("Pick a scenario")
-                    }
-                }
-            } else if (current != null) {
-                EntryDetail(controller, current, onBack = { selected = null })
-            } else {
-                ScenarioList(entries, selected, Modifier.fillMaxSize()) { selected = it }
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when (section) {
+                Section.SCENARIOS -> ScenarioScreen(controller)
+                Section.CONSOLE -> ConsoleScreen(controller)
+                Section.REPORTS -> ReportsScreen(controller)
             }
+        }
+    }
+}
+
+@Composable
+private fun ScenarioScreen(controller: TesterController) {
+    val platform = controller.platform
+    val entries = remember(platform) { ScenarioCatalog.bundled(platform) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val current = entries.firstOrNull { it.fileName == selected }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                ScenarioList(controller, entries, selected, Modifier.width(380.dp).fillMaxHeight()) { selected = it }
+                VerticalDivider()
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (current != null) EntryDetail(controller, current, onBack = null) else Hint("Pick a scenario")
+                }
+            }
+        } else if (current != null) {
+            EntryDetail(controller, current, onBack = { selected = null })
+        } else {
+            ScenarioList(controller, entries, selected, Modifier.fillMaxSize()) { selected = it }
         }
     }
 }
@@ -111,7 +148,7 @@ private fun Hint(text: String) = Box(Modifier.fillMaxSize().padding(24.dp)) {
 }
 
 @Composable
-private fun ScenarioList(entries: List<CatalogEntry>, selected: String?, modifier: Modifier, onSelect: (String) -> Unit) {
+private fun ScenarioList(controller: TesterController, entries: List<CatalogEntry>, selected: String?, modifier: Modifier, onSelect: (String) -> Unit) {
     LazyColumn(modifier) {
         items(entries, key = { it.fileName }) { entry ->
             val colors = if (entry.fileName == selected) {
@@ -126,7 +163,7 @@ private fun ScenarioList(entries: List<CatalogEntry>, selected: String?, modifie
                     leadingContent = { Text(entry.scenario.number.toString().padStart(2, '0'), fontFamily = FontFamily.Monospace) },
                     headlineContent = { Text(entry.scenario.title) },
                     supportingContent = { Text(listOfNotNull(entry.scenario.status.label, entry.findingSummary()).joinToString("  ·  ")) },
-                    trailingContent = { ValidationBadge(entry) },
+                    trailingContent = { ScenarioBadges(controller, entry) },
                 )
                 is CatalogEntry.Broken -> ListItem(
                     colors = colors,
@@ -153,6 +190,22 @@ private fun CatalogEntry.Valid.findingSummary(): String? {
         if (e > 0) "$e error${if (e > 1) "s" else ""}" else null,
         if (w > 0) "$w warning${if (w > 1) "s" else ""}" else null,
     ).joinToString(", ").ifEmpty { null }
+}
+
+/** Validation, plus this session's latest verdict (or "running") for the scenario. */
+@Composable
+private fun ScenarioBadges(controller: TesterController, entry: CatalogEntry.Valid) {
+    val id = entry.scenario.id
+    val active = controller.active?.takeIf { it.scenario.id == id }
+    val last = controller.runs.lastOrNull { it.scenario.id == id }
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when {
+            active != null && active.result == null -> Text("RUNNING", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            active != null && active.saved == null -> Text("TO SAVE", color = WARNING_COLOR, fontWeight = FontWeight.SemiBold)
+            last != null -> VerdictBadge(last.verdict)
+        }
+        ValidationBadge(entry)
+    }
 }
 
 @Composable
@@ -195,10 +248,10 @@ private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Val
     s.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     StartPanel(controller, entry)
 
-    Section("Expected")
+    SectionTitle("Expected")
     s.outcomes.forEach { Text("${it.question}  →  ${it.expected}") }
 
-    Section("Needs")
+    SectionTitle("Needs")
     if (entry.capabilities.isEmpty()) Text("Nothing from the reader: it stays idle")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         entry.capabilities.forEach { c ->
@@ -207,7 +260,7 @@ private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Val
     }
 
     if (entry.issues.isNotEmpty()) {
-        Section("Validation")
+        SectionTitle("Validation")
         entry.issues.forEach { issue ->
             Text(
                 "${if (issue.severity == Severity.ERROR) "Error" else "Warning"} ${issue.rule}  ${issue.path}: ${issue.message}",
@@ -216,21 +269,27 @@ private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Val
         }
     }
 
-    Section("Flow")
-    s.flow.forEach { FlowRow(s, it) }
+    SectionTitle("Flow")
+    Text(
+        "Click the dot before a command to pause there in Breakpoints mode (for this session only).",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    s.flow.forEach { FlowItemRow(controller, s, it) }
 }
 
 @Composable
-private fun Section(title: String) {
+private fun SectionTitle(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
-private fun FlowRow(scenario: Scenario, item: FlowItem) {
+private fun FlowItemRow(controller: TesterController, scenario: Scenario, item: FlowItem) {
     when (item) {
         is TapItem -> {
-            Text(item.label ?: "Tap ${scenario.taps.indexOf(item) + 1}", fontWeight = FontWeight.SemiBold)
-            item.steps.forEach { step ->
+            val tapIndex = scenario.taps.indexOf(item)
+            Text(item.label ?: "Tap ${tapIndex + 1}", fontWeight = FontWeight.SemiBold)
+            item.steps.forEachIndexed { stepIndex, step ->
                 val extra = listOfNotNull(
                     step.repeat?.let { "×$it" },
                     step.delayBeforeMs?.let { "after ${it.text()} ms" },
@@ -238,7 +297,26 @@ private fun FlowRow(scenario: Scenario, item: FlowItem) {
                     step.expect?.cryptogram?.let { "cryptogram $it" },
                     step.expect?.walletFlags?.joinToString(),
                 ).joinToString("  ")
-                Text("    ${step.displayLabel}  $extra", fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth())
+                val key = ScenarioRunner.stepKey(tapIndex, stepIndex, step)
+                val canBreak = step.op != StepOp.FIELD_OFF && step.op != StepOp.SEND_UNTIL_LIFT
+                val set = step.breakpoint == true || key in controller.breakpoints[scenario.id].orEmpty()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(20.dp).then(
+                            if (canBreak) Modifier.clickable { controller.toggleBreakpoint(scenario.id, key) } else Modifier,
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (canBreak) {
+                            Box(
+                                Modifier.size(10.dp).clip(CircleShape).background(
+                                    if (set) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                            )
+                        }
+                    }
+                    Text("  ${step.displayLabel}  $extra", fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth())
+                }
             }
             Text("    then: ${item.end.name.lowercase()}", fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

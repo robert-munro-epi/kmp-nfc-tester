@@ -32,4 +32,16 @@ class DolTest {
         assertEquals("000978", Dol.fit(Tags.TRANSACTION_CURRENCY, h("0978"), 3).toHex())
         assertEquals("78", Dol.fit(Tags.TRANSACTION_CURRENCY, h("0978"), 1).toHex())
     }
+
+    @Test
+    fun editingTheAmountRebuildsTheCommand() {
+        val cdol = h("9F02069F1A02")
+        val gac = Commands.generateAc(h("0000000001000250"))
+        val data = DolEdit.replace(cdol, DolEdit.data(gac), 0x9F02, h("2500"))
+        assertEquals("000000002500" + "0250", data.toHex())
+        assertEquals("80AE8000080000000025000250" + "00", DolEdit.rebuild(gac, data).toHex())
+        val gpo = Commands.gpo(h("0000000001"))
+        assertEquals("0000000001", DolEdit.data(gpo).toHex())
+        assertEquals(Commands.gpo(h("01020304")).toHex(), DolEdit.rebuild(gpo, h("01020304")).toHex())
+    }
 }

@@ -1,6 +1,7 @@
 package com.epi.nfctester.emv
 
 import com.epi.nfctester.emv.decode.Decoders
+import com.epi.nfctester.emv.decode.ValueFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,5 +48,40 @@ class DecodersTest {
         assertTrue(Decoders.cid(ByteArray(0)).notes.single().startsWith("Not decoded"))
         assertEquals("empty", Decoders.walletStatus(ByteArray(0)).summary)
         assertEquals("0 entries, 0 records", Decoders.afl(h("10")).summary)
+    }
+
+    @Test
+    fun tvrListsSetBits() {
+        val decoded = Decoders.decode("tvr", h("8000048000"))!!
+        assertEquals("Offline data authentication not performed, Online PIN entered, Amount over floor limit", decoded.summary)
+    }
+
+    @Test
+    fun cvmListAndResults() {
+        val list = Decoders.decode("cvm_list", h("00000000000000004203 1F00".replace(" ", "")))!!
+        assertEquals("Enciphered PIN verified online, then No CVM required", list.summary)
+        assertTrue(list.fields[2].meaning.endsWith("try the next rule if this fails"))
+        assertEquals("No CVM performed: successful", Decoders.decode("cvm_results", h("3F0002"))!!.summary)
+    }
+
+    @Test
+    fun track2MasksThePan() {
+        val decoded = Decoders.decode("track2", h("4761739001010010D2812201123456789F"))!!
+        assertEquals("476173******0010, expires 2812", decoded.summary)
+    }
+
+    @Test
+    fun valueFormat() {
+        assertEquals("2026-12-10", ValueFormat.text(0x9A, h("261210")))
+        assertEquals("12.34 (minor units 1234)", ValueFormat.text(0x9F02, h("000000001234")))
+        assertEquals("978 EUR", ValueFormat.text(0x5F2A, h("0978")))
+        assertEquals("\"VISA\"", ValueFormat.text(0x50, "VISA".encodeToByteArray()))
+    }
+
+    @Test
+    fun dolSplit() {
+        val parts = Dol.split(h("9F02069F1A02"), h("0000000012340978"))
+        assertEquals(listOf("000000001234", "0978"), parts.map { it.second.toHex() })
+        assertEquals(0, Dol.split(h("9F0206"), h("00")).single().second.size - 1)
     }
 }

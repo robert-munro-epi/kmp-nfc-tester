@@ -47,6 +47,17 @@ object Dol {
 
     fun length(dol: ByteArray): Int = parse(dol).sumOf { it.length }
 
+    /** Splits sent DOL data back into its entries; a short buffer gives cut off values (never throws). */
+    fun split(dol: ByteArray, data: ByteArray): List<Pair<DolEntry, ByteArray>> {
+        var at = 0
+        return parse(dol).map { entry ->
+            val end = minOf(at + entry.length, data.size)
+            val value = if (at < end) data.copyOfRange(at, end) else ByteArray(0)
+            at += entry.length
+            entry to value
+        }
+    }
+
     /** Builds the data the card asked for, with fresh date, time and unpredictable number (B3 5.4). */
     fun build(dol: ByteArray, terminal: TerminalData, overrides: Map<Long, ByteArray> = emptyMap()): DolBuild {
         val entries = parse(dol)

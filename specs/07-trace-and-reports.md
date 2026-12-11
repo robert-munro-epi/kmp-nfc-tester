@@ -54,7 +54,7 @@ Every event has `seq` (int), `t` (ms since run start, monotonic), `at` (wall clo
 | `TapStarted` | label, waitForPhoneS |
 | `PhoneDetected` | atr, waitedMs |
 | `NoPhone` | waitedMs, skipped |
-| `Apdu` | stepId, label, command (hex), response (hex), sw, durationMs, gapBeforeMs, repeatIndex, expect (as in scenario), deviation (text or null), cryptogram, walletStatus (DF4B hex), manual (bool), editedFrom (original command hex, if edited) |
+| `Apdu` | stepId, label, command (hex), response (hex), sw, durationMs, gapBeforeMs, repeatIndex, expect (as in scenario), deviation (text or null), cryptogram, walletStatus (DF4B hex), manual (bool), editedFrom (original command hex, if edited), dolSources (GPO and GENERATE AC: tag to `default`, `override`, `clock` or `random`) |
 | `ApduFailed` | stepId, label, command, error (`link_lost` and so on), expect, deviation |
 | `Wait` | label, plannedMs, actualMs, critical, skipped, inTap |
 | `Field` | on (bool), method, reason (`step`, `lift_fallback`), ok, error |
@@ -62,12 +62,12 @@ Every event has `seq` (int), `t` (ms since run start, monotonic), `at` (wall clo
 | `Message` | text |
 | `Note` | text (runner notes, for example "GPO data: built from the card's request ...") |
 | `Warning` | text |
-| `Breakpoint` | stepId, action (`send`, `edit`, `skip`, `continue`, `stop`), pausedMs |
+| `Breakpoint` | stepId, label, action (`send`, `edit`, `skip`, `continue`, `stop`), pausedMs |
 | `OutcomeAsked` | outcomeId, question |
 
 Bytes are stored as uppercase hex without spaces. Times in milliseconds with one decimal. In `Apdu`, `response` holds the response data only; the status word is in `sw`.
 
-As built (P1): the model lives in `core/trace` (`Trace.kt`). `Breakpoint` is added in P2. Outcome questions are asked after the run (also for outcomes with `ask_after`), so `OutcomeAsked` is not recorded yet.
+As built (P1): the model lives in `core/trace` (`Trace.kt`). `Breakpoint` and `dolSources` were added in P2. Outcome questions are asked after the run (also for outcomes with `ask_after`), so `OutcomeAsked` is not recorded yet.
 
 ## 3. Verdict and problems
 Calculated by core-scenario from the run (rules in 01-product-spec.md section 7.2) and stored in the run, so reports do not need the scenario code. If the calculation changes in a later version, the stored verdict is kept and the viewer shows a note if a recalculation would differ.

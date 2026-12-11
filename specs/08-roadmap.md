@@ -36,6 +36,13 @@ Each phase ends with a usable app and its own acceptance check.
 - APDU console with builders.
 - Reports screen, open JSON files, JSON export with masking.
 - **Done when**: a developer can find, from a saved trace only, which DOL value was sent in GENERATE AC and what each DF4B and CID bit meant, and can pause before GENERATE AC with a card on the reader, change the amount and send.
+- As built:
+  - Decoders in `core/emv` for TVR, TSI, AUC, TTQ, CTQ, CVM list and results, track 2 (PAN masked) and IAD (raw outline only), plus `ValueFormat` for dates, amounts, currency, country and text values. TTQ and CTQ use the kernel 3 layout, best effort.
+  - Trace: `Apdu.dolSources` (default, override, clock, random per tag) and the `breakpoint` event (07 section 3). The inspector replays the card state from the trace, so a saved file shows the full DOL tables.
+  - Runner: Auto, Step and Breakpoints modes, break on deviation, Send, Edit and send (per DOL value, Lc recalculated), Skip, Continue, Stop, and console commands while paused. Edits, skips and console commands mark the run modified (INCONCLUSIVE).
+  - Session breakpoints are toggled with the dot before each command in the scenario's Flow list, not on timeline rows: the trace has no step key for scenarios without step ids. Keys are `tap<n>.step<m>` unless the step has an id.
+  - Top bar sections: Scenarios, Console (manual session, in memory only, not saved) and Reports (sessions in `reports/`, read only timeline and inspector per run, Show in Finder, Delete, Export masked). Export masked writes `<name>-masked.nfcsession.json` and `.md` next to the original, with 5A, 57 and 9F6B masked to the first 6 and last 4 PAN digits.
+  - Not yet: opening a JSON file from outside `reports/`, a chosen SW as break condition, reports on Android.
 
 ### P3 Android terminal
 - transport-android with reader mode and IsoDep.
@@ -96,4 +103,10 @@ Hardware behaviour can only be confirmed on hardware. Anything not confirmed sta
 
 ## 5. Open questions
 
-None at the moment.
+### 5.1 Scenario variance between iPhone and Android (collecting, to handle together)
+The scenarios were written from iPhone behaviour. Android runs show differences in what the wallet sends and in what the app shows. They are collected here as they are found, and handled together later (for example per OS expectations or instructions in the scenario format, 05-scenario-format.md), instead of patching scenarios one by one.
+
+| Scenario | Seen on | Difference | Open point |
+| --- | --- | --- | --- |
+| 08 Wallet action required | Android, 2026-12-11 | No 'Try again' button after tap 1. At tap 2 the wallet refuses with GPO tag C5 = 00 and GENERATE AC SW 6985 (no cryptogram), instead of AAC with DF4B 'CDCVM required'. After unlocking (tap 3) C5 = 85 and ARQC. The app did not show 'Wallet action required' after tap 2. | Accept either refusal at tap 2; Android instructions without 'Try again'; meaning of C5 (00, 85) to confirm with the wallet team before adding it to the tag dictionary; is the missing 'Wallet action required' screen an app bug? |
+| 03 Invalid response | Android, 2026-12-11 | Wallet replies are as expected (6700, 6D00, 6E00). The app flashed 'Card error', went back to communicating, then showed 'Declined' (not in the outcome list). | Compare with iOS. Possibly an app bug; maybe add a 'Declined' outcome. |
