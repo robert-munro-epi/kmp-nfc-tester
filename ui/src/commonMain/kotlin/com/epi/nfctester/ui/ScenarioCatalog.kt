@@ -42,3 +42,7 @@ object ScenarioCatalog {
             .sortedWith(compareBy({ it !is CatalogEntry.Valid }, { (it as? CatalogEntry.Valid)?.scenario?.number ?: 0 }, { it.fileName }))
     }
 }
+
+/** Capabilities the scenario needs that [transport] lacks (03-transport.md section 2). */
+internal fun CatalogEntry.Valid.missingCapabilities(transport: com.epi.nfctester.transport.NfcTransport?) =
+    if (transport == null) emptyList() else capabilities.filter { it.capability !in transport.capabilities }

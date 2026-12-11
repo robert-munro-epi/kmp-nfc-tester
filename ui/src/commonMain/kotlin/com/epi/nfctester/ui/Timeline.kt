@@ -100,17 +100,27 @@ private fun Timeline(events: List<TraceEntry>, selected: Int?, onSelect: (Int?) 
         if (follow) state.animateScrollToItem(items.size - 1) else unseen++
     }
 
-    Column(modifier) {
+    BoxWithConstraints(modifier) {
+    // Phones: filters behind a toggle so the rows keep the height.
+    val compact = maxWidth < 600.dp
+    var showFilters by remember { mutableStateOf(false) }
+    val filtering = kinds.size != RowKind.entries.size || problemsOnly || query.isNotBlank()
+    Column(Modifier.fillMaxSize()) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            RowKind.entries.forEach { k ->
-                FilterChip(selected = k in kinds, onClick = { kinds = if (k in kinds) kinds - k else kinds + k }, label = { Text(k.label) })
+            if (compact) {
+                FilterChip(selected = showFilters || filtering, onClick = { showFilters = !showFilters }, label = { Text(if (filtering) "Filters (on)" else "Filters") })
             }
-            FilterChip(selected = problemsOnly, onClick = { problemsOnly = !problemsOnly }, label = { Text("Problems only") })
-            OutlinedTextField(query, { query = it }, placeholder = { Text("Search label, hex, SW") }, singleLine = true, modifier = Modifier.width(220.dp))
+            if (!compact || showFilters) {
+                RowKind.entries.forEach { k ->
+                    FilterChip(selected = k in kinds, onClick = { kinds = if (k in kinds) kinds - k else kinds + k }, label = { Text(k.label) })
+                }
+                FilterChip(selected = problemsOnly, onClick = { problemsOnly = !problemsOnly }, label = { Text("Problems only") })
+                OutlinedTextField(query, { query = it }, placeholder = { Text("Search label, hex, SW") }, singleLine = true, modifier = Modifier.width(220.dp))
+            }
             val visible = items.flatMap { if (it is TimelineItem.Repeats) it.entries else listOf(it.first) }
             TextButton(onClick = { clipboard.setText(AnnotatedString(TimelineModel.markdown(visible))) }) { Text("Copy table") }
             TextButton(onClick = { clipboard.setText(AnnotatedString(SessionJson.json.encodeToString(ListSerializer(TraceEntry.serializer()), visible))) }) { Text("Copy JSON") }
@@ -148,6 +158,7 @@ private fun Timeline(events: List<TraceEntry>, selected: Int?, onSelect: (Int?) 
                 ) { Text("  New events  ") }
             }
         }
+    }
     }
 }
 

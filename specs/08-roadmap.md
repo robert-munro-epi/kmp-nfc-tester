@@ -51,6 +51,13 @@ Each phase ends with a usable app and its own acceptance check.
 - Android UI layouts (stacked navigation, share sheet export).
 - Optional: experimental field emulation behind a setting, only if verified.
 - **Done when**: scenarios 00, 01, 02, 03, 05, 06, 07 give the same verdicts on Android as on macOS for the same app build.
+- As built (hardware check with phones still to do):
+  - `transport/android` (03-transport.md section 4.6), wired in the Android app as "This phone's NFC (reader mode)", with Demo as the second choice. NFC off shows as a device error.
+  - Hardware check section (06-ui-ux.md section 2.11) on all platforms, replacing a separate spike for Android.
+  - Range test in the same section: live link meter while moving the phone, with the Android reader settings to compare (presence check interval, NFC-A only).
+  - Scenarios that need a capability the reader lacks (04 needs FIELD_CONTROL) show "Desktop only" in the list, and Start is disabled with the reason. Missing optional capabilities only show a note.
+  - Reports in app storage, shared with the share sheet (Markdown and session JSON). The screen stays on during a run or check. The top bar respects the status bar.
+  - Phone layout: bottom navigation, Result and Communication tabs on the run screen, collapsible timeline filters (06-ui-ux.md section 1.2).
 
 ### P4 Authoring
 - Visual scenario editor (form and JSON views, validation, platform check, run draft).
@@ -110,3 +117,22 @@ The scenarios were written from iPhone behaviour. Android runs show differences 
 | --- | --- | --- | --- |
 | 08 Wallet action required | Android, 2026-12-11 | No 'Try again' button after tap 1. At tap 2 the wallet refuses with GPO tag C5 = 00 and GENERATE AC SW 6985 (no cryptogram), instead of AAC with DF4B 'CDCVM required'. After unlocking (tap 3) C5 = 85 and ARQC. The app did not show 'Wallet action required' after tap 2. | Accept either refusal at tap 2; Android instructions without 'Try again'; meaning of C5 (00, 85) to confirm with the wallet team before adding it to the tag dictionary; is the missing 'Wallet action required' screen an app bug? |
 | 03 Invalid response | Android, 2026-12-11 | Wallet replies are as expected (6700, 6D00, 6E00). The app flashed 'Card error', went back to communicating, then showed 'Declined' (not in the outcome list). | Compare with iOS. Possibly an app bug; maybe add a 'Declined' outcome. |
+| Hardware check (Android terminal) | Android terminal, 2026-12-11 | After 5 s without commands the phone under test closed the session (presence check said gone). | Waits and step-through pauses between commands end the link on an Android terminal; check the same on macOS and with an iPhone. |
+| 00 Happy path (Android terminal) | Android terminal, 2026-12-11 | Same commands as macOS, but GPO C5 = 00 and GENERATE AC 6985, where macOS got C5 = 85 and ARQC. The phone was already on the terminal when the run started. | Resolved: with reader mode kept on from connect to disconnect, 00 passed on the Android terminal (ARQC, 16:47). Likely cause was Android's own tag scan between runs. |
+
+### 5.2 Results log: Android phone under test (2026-12-11)
+Terminal: Motorola edge 50 fusion in reader mode (P3 build). Phone under test: Android phone with the Epi wallet (not an iPhone). Kept as raw input for the side by side Android and iOS round, which happens once the tooling is in a good place. Not analysed yet.
+
+| Scenario | Verdict | Tester saw | Trace |
+| --- | --- | --- | --- |
+| 00 Happy path | PASS | Payment completed | ARQC. An earlier run (reader mode off between runs, since fixed) got C5 = 00 and 6985, app showed 'Declined'. |
+| 01 Timeout | NOT RUN | Nothing happened | Stopped by the tester after 35 s. |
+| 02 Card removal | INCONCLUSIVE | 'Declined' | First link already gone, reconnected. SELECT PPSE 9000, then the link was lost at SELECT AID. |
+| 03 Invalid response | FAIL | 'Terminal issue' | 6700, 6D00, 6E00 as expected, lift seen. |
+| 04 Interrupted transaction | not possible | - | Needs field control: desktop only. |
+| 05 Delayed response | INCONCLUSIVE | 'Declined' | SELECT PPSE 9000, then link lost 1.4 s into SELECT AID (00 answered it in 0.4 s). |
+| 06 Repeated command | INCONCLUSIVE | 'Declined' | Same as 05: link lost 1.2 s into SELECT AID. |
+| 07 Unexpected status | PASS | 'Card error' | First link already gone, reconnected. 6A82 then 6985 as expected. |
+| 08 Wallet action required | not saved | 'Wallet action required' then timeout (after tap 3) | Tap 2: GENERATE AC 6985 instead of AAC with DF4B. Report not saved: the tap 2 question was unanswered (screen made clearer). |
+
+Open points for the side by side round: why the link drops during SELECT AID on some runs (wallet slow or ended the session, or antenna position), and why the first connection is sometimes already gone when the run starts.

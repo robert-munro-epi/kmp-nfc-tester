@@ -156,6 +156,17 @@ The Android phone acts as the reader, and the iPhone under test is on top of it.
 - Android has no API to switch the field. `FIELD_CONTROL` is not supported.
 - Experimental emulation, off by default: `disableReaderMode` then `enableReaderMode` after the requested time stops and restarts polling, which drops the field. Timing is not guaranteed. A run that uses it is marked "field emulated" in the trace. Turn it on in Settings only after it is verified with a real phone.
 
+### 4.6 As built (P3, before the hardware check with phones)
+- Module `transport/android`: `ReaderModeTransport` is plain Kotlin (tested on the JVM with fake links), `ActivityReaderModeHost` wraps `NfcAdapter` and `IsoDep`.
+- Reader mode is on from `open` (picking the reader) until `close`, and off while the activity is paused. It is not switched off between taps: with reader mode off, Android's own tag scan talks to the phone under test (NDEF check) outside the trace. Seen on hardware: with reader mode off between runs, the next 00 got wallet status `C5 01 00` and GENERATE AC 6985, where macOS got `C5 01 85` and an ARQC for the same commands (after the fix, 00 passed with an ARQC).
+- The tag object is read once on discovery (historical bytes, max transceive length): any later call on an out of date tag throws `SecurityException`.
+- `isCardPresent` and `awaitRemoval` poll `IsoDep.isConnected` (an ISO-DEP presence check, no APDU) every 100 ms. Capabilities: TRANSMIT, PRESENCE_WITHOUT_APDU, READER_IDLE. If the hardware check shows the presence check is not reliable, the transport is built with `presenceWithoutApdu = false` and taps fall back to the tester.
+- `reconnect` returns the same session while the link is up, otherwise null, so the runner waits for the phone to be found again.
+- `TagLostException`, `IOException` and the out of date tag `SecurityException` become `LinkLost`. A command longer than `maxTransceiveLength` also ends as `LinkLost`, with the reason.
+- The activity is not recreated on rotation (`configChanges`), because reader mode and the run belong to it.
+- No field emulation yet (4.5): only if the hardware check shows a need.
+- `ReaderModeTransport` is a `TunableReader` (core): presence check interval (`EXTRA_READER_PRESENCE_CHECK_DELAY`, 250 ms default) and polling technologies (NFC-A and B, or NFC-A only). `ReaderModeHost.configure` restarts reader mode, which drops a connected phone. Used by the range test (06-ui-ux.md section 2.11) to look for weaker range.
+
 ## 5. Fake and replay transports
 
 - `FakeTransport` takes a script: a list of rules (command pattern, response, delay, SW) plus presence events. It ships with a "simulated Epi wallet" profile built from the APDUs in the Python reports (PPSE, CB AID FCI with PDOL, GPO response with AFL, records with CDOL1, GENERATE AC with ARQC), including stateful rules (second GPO returns 6985, READ RECORD before GPO returns 6985).

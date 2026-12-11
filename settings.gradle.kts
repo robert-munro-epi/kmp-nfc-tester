@@ -35,6 +35,7 @@ include(
     ":core:trace",
     ":core:scenario",
     ":transport:pcsc",
+    ":transport:android",
     ":ui",
     ":app:desktop",
     ":app:android",

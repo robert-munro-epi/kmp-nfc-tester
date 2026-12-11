@@ -39,6 +39,7 @@ Badges: `[D]` desktop only (needs a capability this platform lacks), `[U]` uncon
 - APDU console and Editor are separate screens.
 - Large tap targets, status banner always visible at the top while running.
 - Tablet or foldable in landscape uses the two or three pane layout.
+- As built (P3): under 600 dp wide the sections (Scenarios, Check, Console, Reports) move to a bottom navigation bar and the top bar shows the section name and the device chip. Top action bar (all platforms): Back on the left (single pane only, also on the system back gesture, disabled while a run is in progress), the title (and section chips on wide screens), then the visible screen's workflow actions on the right: Start and Next scenario (scenario), Stop, Restart (drops the run in progress and starts it again) and Skip, or Save to report, Run again, Next scenario and Close (run; Next scenario opens the next one in the list; Run again repeats the scenario with the same parameters and asks first if the result is not saved), Start or Run again, Skip wait, Stop, Copy result, Share (hardware check), Start, Reset, Stop (range test), Clear (console), Refresh, Share or Reveal, Export masked, Delete (reports). The bar is a standard Material top app bar: an up arrow (no text) for Back, and icon buttons with tooltips for actions (play Start, reload Restart, Run again and Refresh, stop, skip next, disk Save, close, share, copy, delete); the primary one is tinted. Actions without an icon are text buttons. Phones show up to 4 icon actions; text actions and the rest go in the overflow menu. The device chip sits on its own line under the bar. The run screen under 840 by 600 dp uses two tabs: "Result" (outcome, answer questions, save) and "Communication (N)" (timeline). It switches to Result when the run finishes. The timeline filters sit behind a "Filters" chip so the rows keep the height.
 
 ## 2. Screens
 
@@ -153,6 +154,11 @@ Every tag name links to a small dictionary card (description, format, source, re
 
 ### 2.10 Settings
 Default run mode, lift and phone wait times (advanced, defaults from Python), hex grouping, theme, masking default, Android: experimental field emulation (off by default, with an explanation), presence check delay.
+
+### 2.11 Hardware check (as built in P3)
+A top level section for all platforms. Steps: place the phone (ATR, time), 10 SELECT PPSE in a row (SW, min, average and max time), 5 s of silence then one command (did the phone keep the session), lift detection without commands (time from the prompt), and a second tap. Result lines are OK, WARN, FAIL or INFO, with Copy result (Markdown) and Share on Android. Scenarios and the console wait while it runs. Run it with each new phone, reader or phone position.
+
+A second mode, Range test, helps when the phones have to be pressed together to work. The RF field strength cannot be read on any platform, so it measures the link instead: SELECT PPSE in a loop (pause between commands: none, 100, 250 or 500 ms) and a live meter (Strong, OK, Weak, No link) from the answered share of the last 20 commands times a response time factor (1 at 50 ms or less, down to 0.4 at 300 ms or more). Also shown: last and average response time, sent and answered, drops, current and longest link time, time to find the phone again after a drop, last SW. Readers with settings (Android: presence check interval 125 ms to 2 s, polling NFC-A and B or NFC-A only) show them as chips; a change restarts polling and resets the numbers, and lasts until the app restarts (scenarios use it too). Live only, nothing is saved. Scenarios, the check and the console wait while it runs.
 
 ## 3. UX rules
 - Tester facing text: short sentences, one instruction at a time, no EMV jargon in the status banner; jargon lives in the timeline and inspector.

@@ -92,3 +92,18 @@ class FieldControlRefused(message: String) : TransportException(message)
 
 /** The reader was unplugged. */
 class ReaderMissing(message: String) : TransportException(message)
+
+/** A reader setting the tester can change to experiment, for example during the range test. */
+class ReaderTuning(
+    val id: String,
+    val label: String,
+    /** Option id to tester facing label. */
+    val options: List<Pair<String, String>>,
+    val current: () -> String,
+    val set: (String) -> Unit,
+)
+
+/** Implemented by transports with settings worth experimenting with (03-transport.md section 4.6). */
+interface TunableReader {
+    val tunings: List<ReaderTuning>
+}

@@ -13,6 +13,10 @@ data class PlatformInfo(
     /** Where reports go. Null: reports are not saved on this platform yet. */
     val reports: ReportStore? = null,
     val appVersion: String = "",
+    /** Opens the share sheet with a text, where the platform has one (Android). */
+    val share: ((subject: String, text: String) -> Unit)? = null,
+    /** Keeps the screen on while a run or check is going (Android). */
+    val keepScreenOn: (Boolean) -> Unit = {},
 ) {
     companion object {
         /** Desktop with a PC/SC reader (03-transport.md capability matrix). */
@@ -23,8 +27,8 @@ data class PlatformInfo(
 
         val DESKTOP = PlatformInfo("macOS desktop", DESKTOP_CAPABILITIES)
 
-        /** Android phone as the terminal, IsoDep reader mode. */
-        val ANDROID = PlatformInfo("Android", setOf(Capability.TRANSMIT, Capability.READER_IDLE))
+        /** Android phone as the terminal, IsoDep reader mode (03-transport.md section 4). */
+        val ANDROID = PlatformInfo("Android", setOf(Capability.TRANSMIT, Capability.PRESENCE_WITHOUT_APDU, Capability.READER_IDLE))
     }
 }
 
@@ -61,8 +65,9 @@ interface ReportStore {
     /** Deletes both files of a session. */
     fun delete(baseName: String) {}
 
-    /** Shows the files in the file manager (Finder), if the platform can. */
+    /** Shows the files in the file manager (Finder), or shares them (Android), if the platform can. */
     val canReveal: Boolean get() = false
+    val revealLabel: String get() = "Show in Finder"
 
     fun reveal(baseName: String) {}
 }

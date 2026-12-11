@@ -67,4 +67,38 @@ class TesterControllerTest {
         controller.save(run)
         assertEquals(Verdict.NOT_RUN, run.saved?.verdict)
     }
+
+    @Test
+    fun runAgainStartsAFreshRunOfTheSameScenario() = runTest {
+        val controller = TesterController(PlatformInfo.DESKTOP, backgroundScope)
+        testScheduler.advanceUntilIdle()
+        controller.start(scenario("happy-path"), emptyMap())
+        val first = assertNotNull(controller.active)
+        first.job!!.join()
+
+        controller.runAgain()
+        val second = assertNotNull(controller.active)
+        assertTrue(second !== first)
+        assertEquals("happy-path", second.scenario.id)
+        second.job!!.join()
+        assertEquals(RunStatus.COMPLETED, second.result?.status)
+    }
+
+    @Test
+    fun restartDropsTheRunInProgressAndStartsAgain() = runTest {
+        val controller = TesterController(PlatformInfo.DESKTOP, backgroundScope)
+        controller.autoPhone = false
+        testScheduler.advanceUntilIdle()
+        controller.start(scenario("happy-path"), emptyMap())
+        val first = assertNotNull(controller.active)
+        testScheduler.advanceTimeBy(5_000)
+
+        controller.restart()
+        first.job!!.join()
+        testScheduler.advanceTimeBy(100)
+        val second = assertNotNull(controller.active)
+        assertTrue(second !== first)
+        assertTrue(controller.running)
+        controller.stop()
+    }
 }

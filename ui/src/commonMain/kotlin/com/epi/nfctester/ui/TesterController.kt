@@ -113,12 +113,30 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     val running: Boolean get() = active?.result == null && active != null
 
+    val check = HardwareCheck(scope)
+    val range = RangeTest(scope)
+
+    /** The hardware check or the range test holds the reader. */
+    val checking: Boolean get() = check.running || range.running
+
+    fun startCheck() {
+        val t = transport ?: return
+        if (running || range.running) return
+        check.start(t)
+    }
+
+    fun startRange() {
+        val t = transport ?: return
+        if (running || checking) return
+        range.start(t)
+    }
+
     init {
         connect(transportOption)
     }
 
     fun connect(option: TransportOption = transportOption) {
-        if (running) return
+        if (running || checking) return
         transport?.close()
         transportOption = option
         deviceError = null
@@ -162,9 +180,9 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     fun start(scenario: Scenario, parameters: Map<String, JsonPrimitive>) {
         val t = transport ?: return
-        if (running) return
+        if (running || checking) return
         if (t is FakeTransport) t.lift()
-        val run = ActiveRun(scenario, now(), RunAssembler.questions(scenario, outcomeDefinitions))
+        val run = ActiveRun(scenario, now(), RunAssembler.questions(scenario, outcomeDefinitions), parameters)
         val runner = ScenarioRunner(t, scenario, parameters, host = run.host, clock = clock, mode = mode)
         runner.breakpoints = breakpoints[scenario.id].orEmpty()
         runner.breakOnDeviation = breakOnDeviation
@@ -234,6 +252,7 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
             try {
                 when {
                     run != null && run.pending != null -> run.runner.sendManual(apdu)
+                    checking -> consoleError = "The hardware check or range test is running."
                     running -> consoleError = "The run is busy. Pause it (Step or Breakpoints mode) to send commands."
                     else -> manual.send(t, apdu)
                 }
@@ -249,6 +268,25 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     fun close() {
         if (!running) active = null
+    }
+
+    /** A new run of the finished one, same scenario and parameters. An unsaved result is dropped. */
+    fun runAgain() {
+        val run = active ?: return
+        if (running) return
+        active = null
+        start(run.scenario, run.parameters)
+    }
+
+    /** Stops the run in progress, drops it and starts the same scenario again. */
+    fun restart() {
+        val run = active ?: return
+        if (!running) return runAgain()
+        stop()
+        scope.launch {
+            run.job?.join()
+            if (active === run) runAgain()
+        }
     }
 
     fun answer(run: ActiveRun, index: Int, answer: String) {
@@ -318,7 +356,12 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 }
 
 /** One run on screen: live while [result] is null, then waiting for the tester's answers. */
-class ActiveRun(val scenario: Scenario, val startedAt: String, questions: List<RunOutcome>) {
+class ActiveRun(
+    val scenario: Scenario,
+    val startedAt: String,
+    questions: List<RunOutcome>,
+    val parameters: Map<String, JsonPrimitive> = emptyMap(),
+) {
     lateinit var runner: ScenarioRunner
     internal var job: Job? = null
     internal var demoJob: Job? = null

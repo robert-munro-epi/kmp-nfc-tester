@@ -65,12 +65,10 @@ internal fun ReportsScreen(controller: TesterController) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
+        if (current == null) TopBarContent(actions = listOf(BarAction("Refresh", icon = BarIcons.Reload) { refresh++ }))
         val list = @Composable { modifier: Modifier ->
             Column(modifier) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(store.location, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { refresh++ }) { Text("Refresh") }
-                }
+                Text(store.location, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                 HorizontalDivider()
                 if (sessions.isEmpty()) Text("No saved sessions yet.", Modifier.padding(16.dp))
                 LazyColumn {
@@ -139,7 +137,6 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
             Text(session.name, style = MaterialTheme.typography.titleLarge)
             if (file == null) {
                 Text(session.error ?: "Cannot be read", color = MaterialTheme.colorScheme.error)
@@ -153,20 +150,23 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (file != null) {
-                    OutlinedButton(onClick = {
-                        val masked = Masking.mask(file)
-                        message = runCatching {
-                            "Saved " + store.save(session.name + "-masked", SessionJson.encode(masked), MarkdownReport.build(masked)).substringAfterLast('/') +
-                                " and its JSON (PAN and track 2 masked)"
-                        }.getOrElse { "Export failed: ${it.message}" }
-                        onExported()
-                    }) { Text("Export masked") }
-                }
-                if (store.canReveal) OutlinedButton(onClick = { store.reveal(session.name) }) { Text("Show in Finder") }
-                OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete") }
-            }
+            TopBarContent(
+                onBack = onBack,
+                actions = listOfNotNull(
+                    BarAction(store.revealLabel, icon = BarIcons.Share.takeIf { store.revealLabel == "Share" }) { store.reveal(session.name) }.takeIf { store.canReveal },
+                    file?.let {
+                        BarAction("Export masked") {
+                            val masked = Masking.mask(file)
+                            message = runCatching {
+                                "Saved " + store.save(session.name + "-masked", SessionJson.encode(masked), MarkdownReport.build(masked)).substringAfterLast('/') +
+                                    " and its JSON (PAN and track 2 masked)"
+                            }.getOrElse { "Export failed: ${it.message}" }
+                            onExported()
+                        }
+                    },
+                    BarAction("Delete", icon = BarIcons.Delete) { confirmDelete = true },
+                ),
+            )
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         if (file == null || file.runs.isEmpty()) return
@@ -216,14 +216,12 @@ private fun verdictColor(v: Verdict) = when (v) {
 internal fun ConsoleScreen(controller: TesterController) {
     val events by controller.manual.recorder.events.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (controller.transport == null) "Connect a reader first (device chip, top right)." else "Hold a phone or card on the reader, then send commands.",
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = { controller.manual.clear() }, enabled = events.isNotEmpty()) { Text("Clear") }
-        }
+        TopBarContent(actions = listOf(BarAction("Clear", icon = BarIcons.Delete, enabled = events.isNotEmpty()) { controller.manual.clear() }))
+        Text(
+            if (controller.transport == null) "Connect a reader first (device chip at the top)." else "Hold a phone or card on the reader, then send commands.",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         HorizontalDivider()
         TraceView(events, Modifier.weight(1f).fillMaxWidth(), emptyText = "Commands you send show here.")
         HorizontalDivider()

@@ -201,7 +201,7 @@ sealed interface IntOrParam {
     data class Ref(val paramId: String) : IntOrParam
 
     companion object {
-        private val REF = Regex("""^\$\{([A-Za-z0-9_]+)}$""")
+        private val REF = Regex("""^\$\{([A-Za-z0-9_]+)\}$""")
 
         fun parse(text: String): Ref? = REF.matchEntire(text)?.let { Ref(it.groupValues[1]) }
     }

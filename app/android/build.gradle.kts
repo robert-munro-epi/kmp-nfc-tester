@@ -30,5 +30,6 @@ kotlin {
 
 dependencies {
     implementation(projects.ui)
+    implementation(projects.transport.android)
     implementation(libs.androidx.activity.compose)
 }
