@@ -26,6 +26,18 @@ internal class BitTable(val title: String, val reference: String, val bytes: Lis
 }
 
 internal object Tables {
+    val terminalCapabilities = BitTable(
+        "Terminal Capabilities", "B4 A2",
+        listOf(
+            listOf("Card input: manual key entry", "Card input: magnetic stripe", "Card input: IC with contacts", null, null, null, null, null),
+            listOf(
+                "CVM: plaintext PIN for ICC verification", "CVM: enciphered PIN for online verification", "CVM: signature (paper)",
+                "CVM: enciphered PIN for offline verification", "CVM: no CVM required", null, null, null,
+            ),
+            listOf("Security: SDA", "Security: DDA", "Security: card capture", null, "Security: CDA", null, null, null),
+        ),
+    )
+
     val tvr = BitTable(
         "Terminal Verification Results", "B3 C5",
         listOf(

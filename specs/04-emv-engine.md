@@ -107,6 +107,10 @@ Each decoder takes bytes and returns a `Decoded` tree: a title, a summary line, 
 | Card Transaction Qualifiers | 9F6C | Each bit | Scheme specs (restricted, see 7.1) |
 | Issuer Application Data | 9F10 | Generic: length and hex. Known formats split out where the format is recognised, per scheme (Bancontact, Cartes Bancaires, Girocard, Mastercard, Visa). Marked "best effort, issuer specific" | Scheme specs (restricted, see 7.1) |
 | Wallet status (CPACE CHVS) | DF4B | 3 bytes. Byte 2 bit 1 `cdcvm_required` (CDCVM missing, older than 60 s or already used), byte 2 bit 4 `context_conflicting` (2nd tap differs from the 1st). Other bits shown as raw. Marked proprietary (Wero spec, Epi code) and "not yet seen on a phone" | Wero/CPACE spec, not in docs/ |
+| Terminal Capabilities | 9F33 | Each bit (card input, CVM, security) | B4 A2 |
+| Transaction Type | 9C | Purchase, cash, cashback, refund, balance inquiry | B3 Annex A |
+| Terminal Type | 9F35 | Operator and attendance/online ability in words (22: merchant, attended, offline with online capability) | B4 A1 |
+| Epi proprietary data | C5 | 85: wallet ready, 00: wallet locked. Observed on phones, not from a spec | none |
 | Dates, amounts, currency, country | 5F24, 9A, 9F02, 5F2A, 9F1A, ... | Human readable (2026-12-10, 10.00 EUR, France) | B3 Annex A |
 | Text | 50, 9F12, 5F2D, 9F4E, 84 | ASCII, with non printable bytes shown as `.` | B3 Annex A |
 | Track 2 equivalent | 57 | PAN, expiry, service code, discretionary data (masked on export if chosen) | B3 Annex A |

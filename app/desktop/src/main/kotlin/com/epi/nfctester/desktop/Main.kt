@@ -7,6 +7,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.epi.nfctester.transport.pcsc.PcscTransport
 import com.epi.nfctester.ui.NfcTesterApp
 import com.epi.nfctester.ui.PlatformInfo
+import com.epi.nfctester.ui.ProtocolCameraLink
 import com.epi.nfctester.ui.TransportOption
 import java.io.File
 
@@ -20,6 +21,9 @@ fun main() {
             TransportOption.DEMO,
         ),
         reports = FileReportStore(Workspace.reportsDir()),
+        scenarios = FileScenarioStore(Workspace.scenariosDir()),
+        phoneScreen = AdbPhoneScreen(),
+        camera = UsbCameraPhones().let { usb -> ProtocolCameraLink({ usb.endpoints() }, { usb.hint() }) },
         appVersion = APP_VERSION,
     )
     application {

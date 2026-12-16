@@ -59,6 +59,9 @@ interface RunnerHost {
 
     /** Step or breakpoint mode: the runner waits here before sending [command] (06-ui-ux.md section 2.6). */
     suspend fun pause(command: PausedCommand): PauseDecision = PauseDecision.Send
+
+    /** Outcomes with `ask_after` [tapId] (05-scenario-format.md section 7.1): return when the tester answered them. */
+    suspend fun askOutcomes(tapId: String, outcomeIds: List<String>) {}
 }
 
 /** A built command waiting to be sent. [dol] is the card's DOL the data was built from, for the editor. */
@@ -96,6 +99,7 @@ sealed interface RunnerStatus {
     data class Message(val text: String, val needsAck: Boolean) : RunnerStatus
     data class Finished(val status: RunStatus) : RunnerStatus
     data class Paused(val command: PausedCommand) : RunnerStatus
+    data class Asking(val tap: String, val outcomeIds: List<String>) : RunnerStatus
 
     /** Whether a Skip button makes sense. */
     val skippable: Boolean get() = this is WaitingForPhone || this is Waiting || this is Lifting || this is SendingUntilLift
@@ -197,6 +201,7 @@ class ScenarioRunner(
                                 throw Stop()
                             }
                         }
+                        askAfter(item)
                     }
                 }
             }
@@ -204,6 +209,15 @@ class ScenarioRunner(
             val tap = liftPending
             if (tap != null && runStatus in setOf(RunStatus.COMPLETED, RunStatus.LINK_LOST, RunStatus.NOT_LIFTED)) liftPhone(tap)
         }
+    }
+
+    private suspend fun askAfter(tap: TapItem) {
+        val id = scenario.tapId(tap)
+        val ids = scenario.outcomes.filter { it.askAfter == id }.map { it.id }
+        if (ids.isEmpty()) return
+        _status.value = RunnerStatus.Asking(tap.label ?: id, ids)
+        recorder.add(TraceEvent.Note("Questions after ${tap.label ?: id} asked, the run continues after the answer"))
+        host.askOutcomes(id, ids)
     }
 
     private suspend fun message(item: MessageItem) {

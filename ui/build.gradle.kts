@@ -20,6 +20,7 @@ kotlin {
         }
         commonMain.dependencies {
             api(projects.core.scenario)
+            api(projects.camera.link)
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
@@ -29,6 +30,10 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+        }
+        // Skia's native library for image tests on this machine.
+        getByName("desktopTest").dependencies {
+            implementation(compose.desktop.currentOs)
         }
     }
 }

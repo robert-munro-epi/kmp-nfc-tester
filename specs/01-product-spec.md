@@ -23,7 +23,7 @@ The Python tool does this today as a command line tool on macOS with an ACS USB 
 - No card emulation. The app is always the terminal side, and the payment app under test is always the card side.
 - No iOS app. Core NFC does not allow selecting payment AIDs (PPSE), and Tap to Pay on iPhone does not expose APDUs, so an iPhone cannot act as this terminal.
 - No Windows or Linux desktop builds in this project. The desktop transport uses PC/SC through the JVM, so these can be added later at low cost (see 08-roadmap.md).
-- No comparison of two runs side by side, and no import of reports produced by the Python tool.
+- No import of reports produced by the Python tool. (Comparing two runs side by side was added in P4, see 06-ui-ux.md section 2.13.)
 
 ## 4. Users
 
@@ -168,7 +168,7 @@ INCONCLUSIVE always wins over PASS and FAIL, because if the reader did not provo
 ### F9 Reports and export (see 07-trace-and-reports.md)
 - Report per session, saved automatically, listed in a Reports screen.
 - Export JSON trace (lossless), Markdown (same structure as the Python report, readable in tickets). No PDF export (dropped: Markdown and JSON cover tickets and debugging, and PDF would need a library per platform).
-- Reports are saved to the workspace `reports/` folder (Markdown and JSON per session) so they can be committed and shared.
+- Reports are saved to the workspace `reports/` folder (Markdown and JSON per session) kept locally (git-ignored) and shared by attaching the files.
 - Reports open in the same timeline and inspector, read only.
 
 ## 10. Quality requirements

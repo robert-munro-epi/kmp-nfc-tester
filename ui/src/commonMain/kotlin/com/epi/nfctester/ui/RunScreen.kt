@@ -1,8 +1,9 @@
 package com.epi.nfctester.ui
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -71,7 +72,15 @@ import kotlin.time.Duration
 
 /** Before a run: instructions, parameters and Start (06-ui-ux.md section 2.3). */
 @Composable
-internal fun StartPanel(controller: TesterController, entry: CatalogEntry.Valid, onBack: (() -> Unit)?, onNext: (() -> Unit)? = null) {
+internal fun StartPanel(
+    controller: TesterController,
+    entry: CatalogEntry.Valid,
+    onBack: (() -> Unit)?,
+    onNext: (() -> Unit)? = null,
+    extra: List<BarAction> = emptyList(),
+    draft: Boolean = false,
+    onStarted: () -> Unit = {},
+) {
     val s = entry.scenario
     val texts = remember(s.id) { mutableStateMapOf<String, String>().apply { s.parameters.forEach { put(it.id, it.default?.contentOrNull ?: "") } } }
     val values = s.parameters.associate { it.id to controller.parseParameter(it, texts[it.id] ?: "") }
@@ -104,6 +113,7 @@ internal fun StartPanel(controller: TesterController, entry: CatalogEntry.Valid,
                 )
             }
             ModeSelector(controller)
+            UnderTestLine(controller)
             val optional = missing.filter { it.optional }
             if (optional.isNotEmpty()) {
                 Text(
@@ -112,17 +122,24 @@ internal fun StartPanel(controller: TesterController, entry: CatalogEntry.Valid,
                 )
             }
             blocker?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (controller.checking && !controller.running) {
+                OutlinedButton(onClick = { controller.range.stop(); if (controller.check.running) controller.check.cancel() }) { Text("Stop it") }
+            }
         }
     }
+    var snapshotSettings by remember { mutableStateOf(false) }
+    if (snapshotSettings) SnapshotDialog(controller, null) { snapshotSettings = false }
     TopBarContent(
         onBack = onBack,
         actions = listOfNotNull(
             BarAction("Start", enabled = blocker == null, primary = true, icon = BarIcons.Play) {
                 @Suppress("UNCHECKED_CAST")
-                controller.start(s, values as Map<String, JsonPrimitive>)
+                controller.start(s, values as Map<String, JsonPrimitive>, draft)
+                onStarted()
             },
             onNext?.let { nextAction(onClick = it) },
-        ),
+            snapshotAction(controller, null) { snapshotSettings = true },
+        ) + extra,
     )
 }
 
@@ -146,10 +163,16 @@ internal fun RunPanel(controller: TesterController, run: ActiveRun, onBack: (() 
             dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } },
         )
     }
+    var snapshotDialog by remember(run) { mutableStateOf(false) }
+    if (snapshotDialog) SnapshotDialog(controller, run) { snapshotDialog = false }
+    var comparing by remember(run) { mutableStateOf<CompareSide?>(null) }
+    comparing?.let { a -> CompareDialog(controller, a) { comparing = null } }
+    val compareAction = BarAction("Compare with...", icon = BarIcons.Compare) { comparing = controller.compareSide(run) }
+    val snapshotAction = snapshotAction(controller, run) { snapshotDialog = true }
     TopBarContent(
         onBack = onBack,
         backEnabled = result != null,
-        actions = when {
+        actions = listOf(snapshotAction) + when {
             result == null -> listOf(
                 BarAction("Stop", primary = true, icon = BarIcons.Stop, onClick = controller::stop),
                 BarAction("Restart", icon = BarIcons.Reload, onClick = controller::restart),
@@ -159,11 +182,13 @@ internal fun RunPanel(controller: TesterController, run: ActiveRun, onBack: (() 
                 BarAction(if (controller.platform.reports != null) "Save to report" else "Save", enabled = saveReady(controller, run), primary = true, icon = BarIcons.Save) { controller.save(run) },
                 BarAction("Run again", icon = BarIcons.Reload) { discard = "Run again" to controller::runAgain },
                 onNext?.let { n -> nextAction { discard = "Next scenario" to n } },
+                compareAction,
                 BarAction("Close", icon = BarIcons.Close, onClick = controller::close),
             )
             else -> listOfNotNull(
                 onNext?.let { nextAction(primary = true, onClick = it) },
                 BarAction("Run again", icon = BarIcons.Reload, onClick = controller::runAgain),
+                compareAction,
                 BarAction("Close", icon = BarIcons.Close, onClick = controller::close),
             )
         },
@@ -190,56 +215,81 @@ internal fun RunPanel(controller: TesterController, run: ActiveRun, onBack: (() 
                 DemoControls(controller)
             }
             val console = run.mode != RunMode.AUTO && result == null
-            if (wide) {
-                if (result != null) {
-                    HorizontalDivider()
-                    OutcomePanel(controller, run, Modifier.heightIn(max = 420.dp), scrollQuestions = true)
-                }
-                HorizontalDivider()
-                PaneTitle("Communication")
-                TraceView(events, Modifier.weight(1f))
-                if (console) {
-                    HorizontalDivider()
-                    ConsolePanel(controller, events, enabled = run.pending != null, hint = "Commands sent here go into this run and mark it modified.")
-                }
-            } else {
-                // Phones: one pane at a time, so the timeline gets the full height (06-ui-ux.md section 1.2).
-                var tab by remember(run) { mutableStateOf(if (result != null) 0 else 1) }
-                LaunchedEffect(result != null) { if (result != null) tab = 0 }
-                val apdus = events.count { it.event is com.epi.nfctester.trace.TraceEvent.Apdu }
-                TabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = {
+            // One pane at a time on every screen size, so the timeline gets the full height (06-ui-ux.md section 2.4).
+            var tab by remember(run) { mutableStateOf(if (result != null) RunTab.ANSWERS else RunTab.COMMUNICATION) }
+            LaunchedEffect(result != null) { if (result != null) tab = RunTab.ANSWERS }
+            val apdus = events.count { it.event is com.epi.nfctester.trace.TraceEvent.Apdu }
+            val problems = result?.problems.orEmpty()
+            val warnings = result?.warnings.orEmpty()
+            val tabs = RunTab.entries.filter {
+                (it != RunTab.PROBLEMS || problems.isNotEmpty() || warnings.isNotEmpty()) &&
+                    (it != RunTab.SNAPSHOTS || run.snapshots.isNotEmpty() || run.snapshotting > 0)
+            }
+            if (tab !in tabs) tab = RunTab.ANSWERS
+            PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab)) {
+                tabs.forEach { t ->
+                    Tab(selected = tab == t, onClick = { tab = t }, text = {
                         Text(
-                            when {
-                                result == null -> "Result"
-                                run.saved == null -> "Result: to save"
-                                else -> "Result: saved"
+                            when (t) {
+                                RunTab.SCENARIO -> "Scenario"
+                                RunTab.ANSWERS -> when {
+                                    result == null -> "Answers"
+                                    run.saved == null -> "Answers: to save"
+                                    else -> "Answers: saved"
+                                }
+                                RunTab.COMMUNICATION -> "Communication ($apdus)"
+                                RunTab.PROBLEMS -> "Problems (${problems.size + warnings.size})"
+                                RunTab.SNAPSHOTS -> "Snapshots (${run.snapshots.size}${if (run.snapshotting > 0) "+" else ""})"
                             },
+                            color = if (t == RunTab.PROBLEMS && problems.isNotEmpty()) MaterialTheme.colorScheme.error else Color.Unspecified,
                         )
                     })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Communication ($apdus)") })
                 }
-                if (tab == 0) {
-                    if (result == null) {
-                        Text(
-                            "The questions about what the app showed appear here when the run ends.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    } else {
-                        OutcomePanel(controller, run, Modifier.weight(1f).verticalScroll(rememberScrollState()), scrollQuestions = false)
-                    }
+            }
+            when (tab) {
+                RunTab.SCENARIO -> ScenarioIntro(controller, run.scenario, Modifier.weight(1f).fillMaxWidth())
+                RunTab.ANSWERS -> if (result == null) {
+                    Text(
+                        "The questions about what the app showed appear here when the run ends.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 } else {
+                    OutcomePanel(controller, run, Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = 1000.dp), scrollQuestions = false) {
+                        tab = RunTab.PROBLEMS
+                    }
+                }
+                RunTab.COMMUNICATION -> {
                     TraceView(events, Modifier.weight(1f))
                     if (console) {
                         HorizontalDivider()
                         ConsolePanel(controller, events, enabled = run.pending != null, hint = "Commands sent here go into this run and mark it modified.")
                     }
                 }
+                RunTab.PROBLEMS -> Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (problems.isNotEmpty()) {
+                        Text("Problems: the run did not go as the scenario expects", style = MaterialTheme.typography.titleSmall)
+                        problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                    if (warnings.isNotEmpty()) {
+                        Text("Warnings", style = MaterialTheme.typography.titleSmall)
+                        warnings.forEach { Text(it, color = WARNING_COLOR) }
+                    }
+                    TextButton(onClick = { tab = RunTab.COMMUNICATION }) { Text("See them in Communication") }
+                }
+                RunTab.SNAPSHOTS -> SnapshotList(
+                    run.snapshots.map { s -> ShownSnapshot(s.meta, s.tester, s.phone, s.camera) },
+                    taking = run.snapshotting > 0,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 
+    run.asking?.let { AskingDialog(controller, run, it) }
     run.pendingAck?.let { ack ->
         val text = (status as? RunnerStatus.Message)?.text ?: ""
         AlertDialog(
@@ -252,17 +302,13 @@ internal fun RunPanel(controller: TesterController, run: ActiveRun, onBack: (() 
 
 @Composable
 private fun StatusBanner(status: RunnerStatus) {
-    val (text, progress) = when (status) {
-        RunnerStatus.Idle -> "Starting" to null
-        is RunnerStatus.WaitingForPhone -> "${status.tap}: ${status.prompt ?: "place the phone on the reader"}  (${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
-        is RunnerStatus.Talking -> listOfNotNull(status.label, status.message).joinToString(": ") to null
-        is RunnerStatus.Waiting -> "${status.label}${status.message?.let { ": $it" } ?: ""}  (${secs(status.remaining)})${if (status.critical) "  critical, keep the phone still" else ""}" to status.fraction(status.remaining, status.total)
-        is RunnerStatus.Lifting -> "Lift the phone now  (${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
-        is RunnerStatus.SendingUntilLift -> "${status.message ?: "Lift the phone"}  (${status.sent} sent, ${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
-        is RunnerStatus.FieldCycle -> "Field cycle: ${status.reason}" to null
-        is RunnerStatus.Message -> status.text to null
-        is RunnerStatus.Finished -> "Finished: ${status.status.text}" to null
-        is RunnerStatus.Paused -> "Paused before ${status.command.label}" to null
+    val text = statusText(status)
+    val progress = when (status) {
+        is RunnerStatus.WaitingForPhone -> status.fraction(status.remaining, status.total)
+        is RunnerStatus.Waiting -> status.fraction(status.remaining, status.total)
+        is RunnerStatus.Lifting -> status.fraction(status.remaining, status.total)
+        is RunnerStatus.SendingUntilLift -> status.fraction(status.remaining, status.total)
+        else -> null
     }
     val container = when (status) {
         is RunnerStatus.Finished -> MaterialTheme.colorScheme.surfaceVariant
@@ -275,6 +321,23 @@ private fun StatusBanner(status: RunnerStatus) {
             progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
     }
+}
+
+internal fun statusText(status: RunnerStatus): String {
+    val (text, _) = when (status) {
+        RunnerStatus.Idle -> "Starting" to null
+        is RunnerStatus.WaitingForPhone -> "${status.tap}: ${status.prompt ?: "place the phone on the reader"}  (${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
+        is RunnerStatus.Talking -> listOfNotNull(status.label, status.message).joinToString(": ") to null
+        is RunnerStatus.Waiting -> "${status.label}${status.message?.let { ": $it" } ?: ""}  (${secs(status.remaining)})${if (status.critical) "  critical, keep the phone still" else ""}" to status.fraction(status.remaining, status.total)
+        is RunnerStatus.Lifting -> "Lift the phone now  (${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
+        is RunnerStatus.SendingUntilLift -> "${status.message ?: "Lift the phone"}  (${status.sent} sent, ${secs(status.remaining)})" to status.fraction(status.remaining, status.total)
+        is RunnerStatus.FieldCycle -> "Field cycle: ${status.reason}" to null
+        is RunnerStatus.Message -> status.text to null
+        is RunnerStatus.Finished -> "Finished: ${status.status.text}" to null
+        is RunnerStatus.Paused -> "Paused before ${status.command.label}" to null
+        is RunnerStatus.Asking -> "${status.tap}: answer what the app showed, then Continue" to null
+    }
+    return text
 }
 
 @Suppress("UnusedReceiverParameter")
@@ -301,19 +364,20 @@ private fun DemoControls(controller: TesterController) {
  * (01-product-spec.md section 5). After saving only the answers stay, so the timeline gets the room.
  */
 @Composable
-private fun OutcomePanel(controller: TesterController, run: ActiveRun, modifier: Modifier, scrollQuestions: Boolean) {
+private fun OutcomePanel(controller: TesterController, run: ActiveRun, modifier: Modifier, scrollQuestions: Boolean, onProblems: () -> Unit) {
     val saved = run.saved
     val noteNeeded = controller.noteRequired(run)
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (saved == null) "Your answer: what did the app show?" else "Result", style = MaterialTheme.typography.titleMedium)
-        val many = run.answers.size > 1
-        val unanswered = run.answers.indices.filter { run.answers[it].answer == null }
+        val shown = run.relevant
+        val many = shown.size > 1
+        val unanswered = shown.withIndex().filter { run.answers[it.value].answer == null }.map { it.index }
         val ready = saveReady(controller, run)
         val saveRow: @Composable () -> Unit = {
             Text(
                 when {
                     unanswered.isNotEmpty() && many ->
-                        "Still to answer: question ${unanswered.joinToString(" and ") { "${it + 1}" }} of ${run.answers.size}, then Save (disk icon) at the top"
+                        "Still to answer: question ${unanswered.joinToString(" and ") { "${it + 1}" }} of ${shown.size}, then Save (disk icon) at the top"
                     unanswered.isNotEmpty() -> "Answer what the app showed below, then Save (disk icon) at the top"
                     !ready -> "Add a note describing what the app showed"
                     else -> "Ready: Save (disk icon) at the top"
@@ -323,40 +387,29 @@ private fun OutcomePanel(controller: TesterController, run: ActiveRun, modifier:
         }
         if (saved == null) {
             saveRow()
+            UnderTestLine(controller)
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 VerdictBadge(saved.verdict)
                 Text("Run ${controller.runs.size} of this session", modifier = Modifier.weight(1f))
             }
-            run.answers.forEach { q -> Text("${q.question} ${q.answerLabel ?: "-"}  (expected: ${q.expectedLabel})") }
+            shown.map { run.answers[it] }.forEach { q -> Text("${q.question} ${q.answerLabel ?: "-"}  (expected: ${q.expectedLabel})") }
             if (run.note.isNotBlank()) Text("Note: ${run.note}")
+            saved.underTest?.let { Text("Under test: ${it.text}") }
             controller.savedTo?.let { Text("Report: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             controller.saveError?.let { Text("Could not save the report: $it", color = MaterialTheme.colorScheme.error) }
             if (controller.platform.reports == null) Text("Reports are not saved on this platform yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         run.result?.problems?.takeIf { it.isNotEmpty() }?.let { problems ->
-            Text("Problems", style = MaterialTheme.typography.titleSmall)
-            problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = onProblems) {
+                Text("${problems.size} problem${if (problems.size > 1) "s" else ""} in this run: see Problems", color = MaterialTheme.colorScheme.error)
+            }
         }
         if (saved == null) {
             Column(if (scrollQuestions) Modifier.verticalScroll(rememberScrollState()) else Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                run.answers.forEachIndexed { i, q ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    Text(
-                        (if (many) "Question ${i + 1} of ${run.answers.size}: " else "") + q.question,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (q.answer == null && many) WARNING_COLOR else Color.Unspecified,
-                    )
-                    Text("Expected: ${q.expectedLabel}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        controller.outcomeDefinitions.forEach { d ->
-                            FilterChip(
-                                selected = q.answer == d.id,
-                                onClick = { controller.answer(run, i, d.id) },
-                                label = { Text(d.label, maxLines = 2) },
-                            )
-                        }
-                    }
+                shown.forEachIndexed { n, i ->
+                    if (n > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    QuestionRow(controller, run, i, if (many) "Question ${n + 1} of ${shown.size}: " else "", highlight = many)
                 }
                 OutlinedTextField(
                     value = run.note,
@@ -369,6 +422,48 @@ private fun OutcomePanel(controller: TesterController, run: ActiveRun, modifier:
             }
         }
     }
+}
+
+@Composable
+private fun QuestionRow(controller: TesterController, run: ActiveRun, index: Int, prefix: String, highlight: Boolean) {
+    val q = run.answers[index]
+    Text(
+        prefix + q.question,
+        style = MaterialTheme.typography.titleSmall,
+        color = if (q.answer == null && highlight) WARNING_COLOR else Color.Unspecified,
+    )
+    Text("Expected: ${q.expectedLabel}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        controller.outcomeDefinitions.forEach { d ->
+            FilterChip(
+                selected = q.answer == d.id,
+                onClick = { controller.answer(run, index, d.id) },
+                label = { Text(d.label, maxLines = 2) },
+            )
+        }
+    }
+}
+
+/** Mid run questions (`ask_after`): the run waits here, the answers stay editable until Save. */
+@Composable
+private fun AskingDialog(controller: TesterController, run: ActiveRun, asking: PendingQuestions) {
+    val indices = asking.outcomeIds.mapNotNull { id -> run.answers.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+    val done = indices.all { run.answers[it].answer != null }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("After ${asking.tap}: what did the app show?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                indices.forEachIndexed { n, i ->
+                    if (n > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    QuestionRow(controller, run, i, "", highlight = false)
+                }
+                Text("The run continues after Continue.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { Button(onClick = run::continueAfterQuestions, enabled = done) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = controller::stop) { Text("Stop run") } },
+    )
 }
 
 @Composable
@@ -570,7 +665,7 @@ internal fun PaneTitle(text: String) {
 }
 
 internal fun saveReady(controller: TesterController, run: ActiveRun): Boolean =
-    run.answers.all { it.answer != null } && !(controller.noteRequired(run) && run.note.isBlank())
+    run.relevant.all { run.answers[it].answer != null } && !(controller.noteRequired(run) && run.note.isBlank())
 
 /** Tester facing wording for a reader capability. */
 internal val Capability.plain: String
@@ -582,3 +677,5 @@ internal val Capability.plain: String
         Capability.FIRMWARE_INFO -> "report its firmware"
         Capability.ESCAPE_COMMANDS -> "accept reader specific commands"
     }
+
+private enum class RunTab { SCENARIO, ANSWERS, COMMUNICATION, PROBLEMS, SNAPSHOTS }

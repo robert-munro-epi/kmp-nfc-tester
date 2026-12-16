@@ -49,14 +49,18 @@ kmp-nfc/
   ui/                       commonMain Compose UI, desktopMain and androidMain bits
   app/desktop/              Compose Desktop entry point, unsigned DMG packaging (`packageDmg`)
   app/android/              Android application
+  camera/link/              camera phone protocol, server and client (ktor-network): desktop, Android, iOS
+  camera/app/               NFC Tester Camera UI (Compose): CameraX on Android, AVFoundation on iOS
+  camera/ios/               Xcode shell for the iOS camera app (links the CameraApp framework from camera/app)
+  app/camera-android/       Android application of the camera app
   scenarios/                shared scenarios (new format) + outcomes.json; also bundled as built-in resources
-  reports/                  shared session reports (.md + .nfcsession.json), committed to git
+  reports/                  session reports (.md + .nfcsession.json) and snapshot images, local only (git-ignored)
   specs/                    these documents
   docs/                     EMV books (reference only, not bundled)
   python_app/               reference implementation, local only (git-ignored), kept in sync until P1 parity
 ```
 
-Source sets: `commonMain`, `commonTest`, `jvmMain` (desktop), `androidMain`. No `iosMain`.
+Source sets: `commonMain`, `commonTest`, `jvmMain` (desktop), `androidMain`. The tester itself has no `iosMain`; only the camera phone app (camera/) runs on iOS. Build it with `open camera/ios/NfcTesterCamera.xcodeproj` (set a team for signing), or check it with `xcodebuild -project camera/ios/NfcTesterCamera.xcodeproj -scheme NfcTesterCamera -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build`.
 
 ## 3. Libraries
 
@@ -140,15 +144,15 @@ All data is plain files, no database. Scenarios and reports are shared through t
 
 **Workspace folder**: the desktop app works on a workspace folder, by default the checkout of this repository (chosen on first start, stored in settings). Shared data lives in it:
 - `<workspace>/scenarios/`: shared scenarios. New and edited scenarios are saved here, so they are shared by committing them.
-- `<workspace>/reports/`: one Markdown report and one JSON session file per session (`<yyyyMMdd-HHmmss>-<tester>.md` and `.nfcsession.json`), written after every run. Shared by committing them.
+- `<workspace>/reports/`: one Markdown report and one JSON session file per session (`<yyyyMMdd-HHmmss>-<tester>.md` and `.nfcsession.json`), written after every run. Not committed (git-ignored); shared by attaching the files to tickets.
 
-Note: the Python tool's `.gitignore` excludes its `reports/` folder. The KMP app's reports go to the repository root `reports/`, which is meant to be committed.
+Note: the Python tool's `.gitignore` excludes its `reports/` folder. The KMP app's reports go to the repository root `reports/`, which is git-ignored too.
 
 | Data | Desktop (macOS) | Android |
 | --- | --- | --- |
 | Built-in scenarios, outcomes, tag dictionary | Bundled resources (copy of `scenarios/` at build time) | Bundled resources |
 | Shared scenarios | `<workspace>/scenarios/` (wins over the bundled copy with the same `id`) | Bundled copy, plus scenarios imported from files. New ones are exported with the share sheet and committed to `scenarios/` from a computer |
-| Reports and session files | `<workspace>/reports/` | App internal storage `reports/`, exported with the share sheet and committed to `reports/` from a computer |
+| Reports and session files | `<workspace>/reports/` | App internal storage `reports/`, exported with the share sheet |
 | Settings (workspace, tester name, phone, last build, run mode) | `~/Library/Application Support/NfcPaymentTester/settings.json` | App internal storage `settings.json` |
 
 If no workspace is set (for example a tester without a checkout), the desktop app uses `~/Library/Application Support/NfcPaymentTester/` with the same `scenarios/` and `reports/` subfolders, and shows a hint to set the workspace.

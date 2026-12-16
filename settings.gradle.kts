@@ -39,4 +39,7 @@ include(
     ":ui",
     ":app:desktop",
     ":app:android",
+    ":camera:link",
+    ":camera:app",
+    ":app:camera-android",
 )

@@ -69,8 +69,11 @@ class RangeTest(private val scope: CoroutineScope, private val timeSource: TimeS
     /** Pause between commands. */
     var intervalMs by mutableStateOf(100L)
 
-    private var job by mutableStateOf<Job?>(null)
-    val running: Boolean get() = job?.isActive == true
+    private var job: Job? = null
+
+    /** Snapshot state, so screens see the end of the loop (a Job's isActive is not observable). */
+    var running by mutableStateOf(false)
+        private set
 
     private val recent = ArrayDeque<Boolean>()
     private var totalMs = 0L
@@ -78,6 +81,7 @@ class RangeTest(private val scope: CoroutineScope, private val timeSource: TimeS
     fun start(transport: NfcTransport) {
         if (running) return
         reset()
+        running = true
         job = scope.launch {
             try {
                 loop(transport)
@@ -85,6 +89,7 @@ class RangeTest(private val scope: CoroutineScope, private val timeSource: TimeS
                 message = "Stopped: ${e.message ?: e}"
             } finally {
                 stats = stats.copy(linkUp = false)
+                running = false
             }
         }
     }

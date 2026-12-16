@@ -1,12 +1,31 @@
 package com.epi.nfctester.ui
 
 import androidx.compose.foundation.clickable
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,9 +50,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +62,7 @@ import com.epi.nfctester.trace.MarkdownReport
 import com.epi.nfctester.trace.SessionFile
 import com.epi.nfctester.trace.SessionJson
 import com.epi.nfctester.trace.Verdict
+import com.epi.nfctester.trace.underTestOr
 
 /** A saved session in the reports folder; [file] is null when it cannot be read. */
 internal class SavedSession(val name: String, val file: SessionFile?, val error: String?)
@@ -60,15 +82,52 @@ internal fun ReportsScreen(controller: TesterController) {
                 .getOrElse { SavedSession(name, null, it.message ?: it.toString()) }
         }
     }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val current = sessions.firstOrNull { it.name == selected }
+    val scope = rememberCoroutineScope()
+    var listMessage by remember { mutableStateOf<String?>(null) }
+    var confirmNew by remember { mutableStateOf(false) }
+
+    if (confirmNew) {
+        AlertDialog(
+            onDismissRequest = { confirmNew = false },
+            title = { Text("Start a new report?") },
+            text = { Text("The next saved run goes to a new report. ${controller.currentReport?.let { "The runs so far stay in $it." } ?: ""} The session details (tester, phone under test) stay.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmNew = false
+                    listMessage = if (controller.newReport()) "New report started: it appears here when a run is saved." else "Save or close the run on screen first."
+                    refresh++
+                }) { Text("New report") }
+            },
+            dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("Cancel") } },
+        )
+    }
+
+    val listActions = listOfNotNull(
+        BarAction("New report", icon = BarIcons.Add) {
+            if (!controller.canStartNewReport) listMessage = "Save or close the run on screen first."
+            else if (controller.runs.isEmpty()) listMessage = "This session has no saved runs yet: the next saved run starts a report."
+            else confirmNew = true
+        },
+        BarAction("Import report", icon = BarIcons.Import) {
+            scope.launch {
+                when (val r = controller.importReport()) {
+                    null -> Unit
+                    else -> r.onSuccess { name -> refresh++; selected = name; listMessage = "Imported as $name" }.onFailure { listMessage = it.message }
+                }
+            }
+        }.takeIf { store.canImport },
+        BarAction("Refresh", icon = BarIcons.Reload) { refresh++ },
+    )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        if (current == null) TopBarContent(actions = listOf(BarAction("Refresh", icon = BarIcons.Reload) { refresh++ }))
+        if (current == null) TopBarContent(actions = listActions)
         val list = @Composable { modifier: Modifier ->
             Column(modifier) {
                 Text(store.location, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                listMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) }
                 HorizontalDivider()
                 if (sessions.isEmpty()) Text("No saved sessions yet.", Modifier.padding(16.dp))
                 LazyColumn {
@@ -80,7 +139,15 @@ internal fun ReportsScreen(controller: TesterController) {
                                 ListItemDefaults.colors()
                             },
                             modifier = Modifier.clickable { selected = s.name },
-                            headlineContent = { Text(s.name, fontFamily = FontFamily.Monospace) },
+                            headlineContent = {
+                                val title = s.file?.session?.title.orEmpty()
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (title.isNotBlank()) Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
+                                    else Text(s.name, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f, fill = false))
+                                    if (s.name == controller.currentReport) Tag("current")
+                                    if (s.file?.session?.importedFrom != null) Tag("imported")
+                                }
+                            },
                             supportingContent = { Text(s.summary(), color = if (s.file == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
                         HorizontalDivider()
@@ -89,21 +156,69 @@ internal fun ReportsScreen(controller: TesterController) {
             }
         }
         if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                list(Modifier.width(380.dp).fillMaxHeight())
-                VerticalDivider()
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+            HorizontalSplit("reports", 380.dp, start = { m -> list(m) }) { m ->
+                Box(m) {
                     if (current != null) {
-                        SessionView(store, current, onBack = null, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ })
+                        SessionView(controller, store, current, onBack = null, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { refresh++ }, listActions = listActions)
                     } else {
                         Text("Pick a session", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         } else if (current != null) {
-            SessionView(store, current, onBack = { selected = null }, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ })
+            SessionView(controller, store, current, onBack = { selected = null }, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { refresh++ })
         } else {
             list(Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun Tag(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** The report's name; click it to rename in place (Enter saves, Escape cancels). The file keeps its name. */
+@Composable
+private fun ReportTitle(session: SavedSession, enabled: Boolean, onRename: (String) -> Unit) {
+    val title = session.file?.session?.title.orEmpty()
+    var editing by remember(session.name) { mutableStateOf(false) }
+    if (editing) {
+        var text by remember(session.name) { mutableStateOf(TextFieldValue(title.ifBlank { session.name }, TextRange(0, title.ifBlank { session.name }.length))) }
+        val focus = remember { FocusRequester() }
+        fun done(save: Boolean) {
+            editing = false
+            if (save && text.text.trim() != title) onRename(if (text.text.trim() == session.name) "" else text.text)
+        }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            label = { Text("Report name") },
+            textStyle = MaterialTheme.typography.titleLarge,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { done(true) }),
+            trailingIcon = { TextButton(onClick = { done(true) }) { Text("Save") } },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { done(false); true }
+                else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(true); true }
+                else false
+            },
+        )
+        LaunchedEffect(Unit) { focus.requestFocus() }
+    } else {
+        Column(Modifier.clickable(enabled = enabled) { editing = true }) {
+            Text(title.ifBlank { session.name }, style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (title.isNotBlank()) "${session.name}  ·  click the name to rename" else "Click the name to rename",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -119,9 +234,19 @@ private fun SavedSession.summary(): String {
 }
 
 @Composable
-private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -> Unit)?, onDeleted: () -> Unit, onExported: () -> Unit) {
+private fun SessionView(
+    controller: TesterController,
+    store: ReportStore,
+    session: SavedSession,
+    onBack: (() -> Unit)?,
+    onDeleted: () -> Unit,
+    onExported: () -> Unit,
+    onRenamed: () -> Unit,
+    listActions: List<BarAction> = emptyList(),
+) {
     val file = session.file
-    var runIndex by remember(session.name) { mutableStateOf(0) }
+    var runIndex by rememberSaveable(session.name) { mutableStateOf(0) }
+    var comparing by remember(session.name) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var message by remember(session.name) { mutableStateOf<String?>(null) }
 
@@ -137,7 +262,13 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(session.name, style = MaterialTheme.typography.titleLarge)
+            ReportTitle(session, enabled = file != null) { title ->
+                message = controller.renameReport(session.name, title)
+                onRenamed()
+            }
+            file?.session?.importedFrom?.let {
+                Text("Imported from $it${if (file.session.appVersion == "NfcPaymentTesterApp") " (Python tester): steps, times, bytes and answers only" else ""}", style = MaterialTheme.typography.bodySmall)
+            }
             if (file == null) {
                 Text(session.error ?: "Cannot be read", color = MaterialTheme.colorScheme.error)
             } else {
@@ -152,7 +283,7 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
             }
             TopBarContent(
                 onBack = onBack,
-                actions = listOfNotNull(
+                actions = listActions + listOfNotNull(
                     BarAction(store.revealLabel, icon = BarIcons.Share.takeIf { store.revealLabel == "Share" }) { store.reveal(session.name) }.takeIf { store.canReveal },
                     file?.let {
                         BarAction("Export masked") {
@@ -164,6 +295,7 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
                             onExported()
                         }
                     },
+                    file?.takeIf { it.runs.isNotEmpty() }?.let { BarAction("Compare with...", icon = BarIcons.Compare) { comparing = true } },
                     BarAction("Delete", icon = BarIcons.Delete) { confirmDelete = true },
                 ),
             )
@@ -190,8 +322,34 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
             }
         }
         val run = file.runs[runIndex.coerceIn(0, file.runs.lastIndex)]
+        if (comparing) {
+            val side = remember(session.name, run) {
+                CompareSide("${run.scenario.number.toString().padStart(2, '0')} ${run.scenario.title}  ·  ${run.verdict.text}  ·  ${file.session.title.ifBlank { session.name }}", run, file.session, controller.images(session.name))
+            }
+            CompareDialog(controller, side) { comparing = false }
+        }
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(run.scenario.title, style = MaterialTheme.typography.titleMedium)
+            var editUnderTest by remember(session.name) { mutableStateOf(false) }
+            val underTest = run.underTestOr(file.session)
+            val runLabel = "${runIndex.coerceIn(0, file.runs.lastIndex) + 1}: ${run.scenario.number.toString().padStart(2, '0')} ${run.verdict.text}"
+            if (editUnderTest) {
+                EditUnderTestDialog(underTest, runLabel, file.runs.size, onDismiss = { editUnderTest = false }) { u, all ->
+                    editUnderTest = false
+                    message = controller.editUnderTest(session.name, if (all) null else runIndex.coerceIn(0, file.runs.lastIndex), u)
+                        ?: "Under test saved for ${if (all) "all runs" else "run $runLabel"}"
+                    onRenamed()
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Under test: ${underTest.text}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (underTest.missing) WARNING_COLOR else Color.Unspecified,
+                )
+                TextButton(onClick = { editUnderTest = true }) { Text(if (underTest.missing) "Set" else "Edit") }
+            }
             Text(
                 "Status ${run.status.text}  ·  mode ${run.mode.label}  ·  expected ${MarkdownReport.expected(run)}  ·  observed ${MarkdownReport.observed(run)}",
                 style = MaterialTheme.typography.bodySmall,
@@ -199,7 +357,25 @@ private fun SessionView(store: ReportStore, session: SavedSession, onBack: (() -
             (run.problems + run.warnings).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = WARNING_COLOR) }
             if (run.testerNote.isNotBlank()) Text("Note: ${run.testerNote}", style = MaterialTheme.typography.bodySmall)
         }
-        TraceView(run.events, Modifier.weight(1f).fillMaxWidth(), emptyText = "This run has no events.")
+        var showSnapshots by remember(session.name, runIndex) { mutableStateOf(false) }
+        if (run.snapshots.isNotEmpty()) {
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                FilterChip(selected = !showSnapshots, onClick = { showSnapshots = false }, label = { Text("Communication") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = showSnapshots, onClick = { showSnapshots = true }, label = { Text("Snapshots (${run.snapshots.size})") })
+            }
+        }
+        if (showSnapshots && run.snapshots.isNotEmpty()) {
+            val shown = remember(session.name, run) {
+                run.snapshots.map { s ->
+                    fun read(path: String?) = path?.let { runCatching { store.readImage(session.name, it) }.getOrNull() }
+                    ShownSnapshot(s, read(s.testerImage), read(s.phoneImage), read(s.cameraImage))
+                }
+            }
+            SnapshotList(shown, modifier = Modifier.weight(1f))
+        } else {
+            TraceView(run.events, Modifier.weight(1f).fillMaxWidth(), emptyText = "This run has no events.")
+        }
     }
 }
 

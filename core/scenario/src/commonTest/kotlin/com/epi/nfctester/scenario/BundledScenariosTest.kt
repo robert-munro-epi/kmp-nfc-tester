@@ -49,4 +49,12 @@ class BundledScenariosTest {
         assertEquals(listOf(5, 5), warnings.map { it.rule })
         assertTrue(warnings.any { "FIELD_CONTROL" in it.message && "optional" !in it.message })
     }
+
+    @Test
+    fun encodingRoundTripsEveryScenario() {
+        scenarios.forEach { s ->
+            val again = ScenarioLoader.load("x", ScenarioLoader.encode(s))
+            assertEquals(s, (again as? LoadResult.Loaded)?.scenario, s.id)
+        }
+    }
 }

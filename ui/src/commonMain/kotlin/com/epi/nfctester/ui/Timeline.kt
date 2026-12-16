@@ -65,11 +65,14 @@ internal fun TraceView(events: List<TraceEntry>, modifier: Modifier = Modifier, 
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= 900.dp
         if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Timeline(events, selected, { selected = it }, Modifier.weight(1f).fillMaxHeight(), emptyText)
-                VerticalDivider()
-                Inspector(events, selected ?: -1, Modifier.width(440.dp).fillMaxHeight())
-            }
+            HorizontalSplit(
+                "trace",
+                440.dp,
+                min = 280.dp,
+                minOther = 360.dp,
+                resizeEnd = true,
+                start = { m -> Inspector(events, selected ?: -1, m) },
+            ) { m -> Timeline(events, selected, { selected = it }, m, emptyText) }
         } else {
             Timeline(events, selected, { selected = it }, Modifier.fillMaxSize(), emptyText)
             selected?.let { seq ->

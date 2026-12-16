@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.epi.nfctester.scenario.StepOp
 import com.epi.nfctester.scenario.run.ScenarioRunner
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
@@ -55,6 +59,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
@@ -64,9 +69,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
@@ -93,8 +100,17 @@ fun NfcTesterApp(platform: PlatformInfo) {
     DisposableEffect(controller) { onDispose { controller.transport?.close() } }
     val busy = controller.running || controller.checking
     LaunchedEffect(busy) { platform.keepScreenOn(busy) }
+    // The tester app screen for snapshots, drawn from the app's own layer: no screen recording permission needed.
+    val layer = rememberGraphicsLayer()
+    DisposableEffect(controller, layer) {
+        controller.captureApp = { runCatching { layer.toImageBitmap().encodePng() }.getOrNull() }
+        onDispose { controller.captureApp = null }
+    }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().drawWithContent {
+            layer.record { this@drawWithContent.drawContent() }
+            drawLayer(layer)
+        }) {
             MainScreen(controller)
         }
     }
@@ -114,9 +130,10 @@ private fun MainScreen(controller: TesterController) {
     var section by rememberSaveable { mutableStateOf(Section.SCENARIOS) }
     var sessionOpen by remember { mutableStateOf(false) }
     var scenario by rememberSaveable { mutableStateOf<String?>(null) }
-    val entries = remember(platform) { ScenarioCatalog.bundled(platform) }
+    val entries = controller.catalog
 
     if (sessionOpen) SessionDialog(controller) { sessionOpen = false }
+    val saveable = rememberSaveableStateHolder()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Phones: sections in a bottom bar (06-ui-ux.md section 1.2); wider windows: chips in the top bar.
@@ -155,7 +172,10 @@ private fun MainScreen(controller: TesterController) {
                             windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
                         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
-                            DeviceChip(controller) { sessionOpen = true }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DeviceChip(controller) { sessionOpen = true }
+                                UnderTestChip(controller) { sessionOpen = true }
+                            }
                         }
                     }
                 }
@@ -177,11 +197,19 @@ private fun MainScreen(controller: TesterController) {
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 CompositionLocalProvider(LocalTopBar provides bar) {
-                when (section) {
-                    Section.SCENARIOS -> ScenarioScreen(controller, entries, scenario) { scenario = it }
-                    Section.CHECK -> HardwareCheckScreen(controller)
-                    Section.CONSOLE -> ConsoleScreen(controller)
-                    Section.REPORTS -> ReportsScreen(controller)
+                val comparison = controller.comparison
+                if (comparison != null) {
+                    CompareScreen(controller, comparison)
+                } else {
+                    // Keeps each section's selections while a comparison is open.
+                    saveable.SaveableStateProvider(section.name) {
+                        when (section) {
+                            Section.SCENARIOS -> ScenarioScreen(controller, entries, scenario) { scenario = it }
+                            Section.CHECK -> HardwareCheckScreen(controller)
+                            Section.CONSOLE -> ConsoleScreen(controller)
+                            Section.REPORTS -> ReportsScreen(controller)
+                        }
+                    }
                 }
                 }
             }
@@ -205,7 +233,18 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
     }
     val overflow = actions - shown.toSet()
     shown.forEach { a ->
-        if (a.icon != null) {
+        if (a.icon != null && a.menu.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BarIconButton(a.label, a.icon, a.enabled, tint = if (a.primary && a.enabled) MaterialTheme.colorScheme.primary else null, onClick = a.onClick)
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { open = true }, modifier = Modifier.size(width = 20.dp, height = 40.dp)) {
+                        Icon(BarIcons.DropDown, contentDescription = "${a.label} options")
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) { BarMenuItems(a.menu) { open = false } }
+                }
+            }
+        } else if (a.icon != null) {
             BarIconButton(a.label, a.icon, a.enabled, tint = if (a.primary && a.enabled) MaterialTheme.colorScheme.primary else null, onClick = a.onClick)
         } else {
             TextButton(onClick = a.onClick, enabled = a.enabled) { Text(a.label, maxLines = 1) }
@@ -223,9 +262,25 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
                         enabled = a.enabled,
                         onClick = { open = false; a.onClick() },
                     )
+                    if (a.menu.isNotEmpty()) BarMenuItems(a.menu) { open = false }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BarMenuItems(items: List<BarMenuItem>, close: () -> Unit) {
+    items.forEach { item ->
+        DropdownMenuItem(
+            text = { Text(item.label) },
+            leadingIcon = item.checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null) } },
+            enabled = item.enabled,
+            onClick = {
+                if (item.checked == null) close()
+                item.onClick()
+            },
+        )
     }
 }
 
@@ -247,6 +302,21 @@ private fun BarIconButton(label: String, icon: ImageVector, enabled: Boolean = t
 
 @Composable
 private fun ScenarioScreen(controller: TesterController, entries: List<CatalogEntry>, selected: String?, onSelect: (String?) -> Unit) {
+    controller.editor?.let { ScenarioEditor(controller, it); return }
+    val scope = rememberCoroutineScope()
+    var importError by remember { mutableStateOf<String?>(null) }
+    importError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { importError = null },
+            title = { Text("Cannot import") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
+        )
+    }
+    val listActions = listOfNotNull(
+        BarAction("New scenario", icon = BarIcons.Add, onClick = controller::newScenario),
+        controller.platform.scenarios?.let { BarAction("Import scenario", icon = BarIcons.Import) { scope.launch { importError = controller.importScenario() } } },
+    )
     val current = entries.firstOrNull { it.fileName == selected }
     val next = current?.let { c -> entries.getOrNull(entries.indexOf(c) + 1) }
     val onNext = next?.let { n ->
@@ -258,16 +328,20 @@ private fun ScenarioScreen(controller: TesterController, entries: List<CatalogEn
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                ScenarioList(controller, entries, selected, Modifier.width(380.dp).fillMaxHeight()) { onSelect(it) }
-                VerticalDivider()
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (current != null) EntryDetail(controller, current, onBack = null, onNext) else Hint("Pick a scenario")
+            HorizontalSplit("scenarios", 380.dp, start = { m -> ScenarioList(controller, entries, selected, m) { onSelect(it) } }) { m ->
+                Box(m) {
+                    if (current != null) {
+                        EntryDetail(controller, current, onBack = null, onNext, listActions)
+                    } else {
+                        TopBarContent(actions = listActions)
+                        Hint("Pick a scenario")
+                    }
                 }
             }
         } else if (current != null) {
             EntryDetail(controller, current, onBack = { onSelect(null) }, onNext)
         } else {
+            TopBarContent(actions = listActions)
             ScenarioList(controller, entries, selected, Modifier.fillMaxSize()) { onSelect(it) }
         }
     }
@@ -357,7 +431,7 @@ internal val OK_COLOR = Color(0xFF2E7D32)
 internal val WARNING_COLOR = Color(0xFFB26A00)
 
 @Composable
-private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBack: (() -> Unit)?, onNext: (() -> Unit)?) {
+private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBack: (() -> Unit)?, onNext: (() -> Unit)?, listActions: List<BarAction> = emptyList()) {
     val run = controller.active
     if (entry is CatalogEntry.Valid && run != null && run.scenario.id == entry.scenario.id) {
         RunPanel(controller, run, onBack, onNext)
@@ -366,35 +440,70 @@ private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBac
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (entry) {
             is CatalogEntry.Broken -> {
-                TopBarContent(onBack = onBack, actions = listOfNotNull(onNext?.let { nextAction(onClick = it) }))
+                TopBarContent(onBack = onBack, actions = listOfNotNull(onNext?.let { nextAction(onClick = it) }) + listActions)
                 Text(entry.fileName, style = MaterialTheme.typography.headlineSmall)
                 Text(entry.error, color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace)
             }
-            is CatalogEntry.Valid -> ScenarioDetail(controller, entry, onBack, onNext)
+            is CatalogEntry.Valid -> ScenarioDetail(controller, entry, onBack, onNext, listActions)
         }
     }
 }
 
 @Composable
-private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Valid, onBack: (() -> Unit)?, onNext: (() -> Unit)?) {
+private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Valid, onBack: (() -> Unit)?, onNext: (() -> Unit)?, listActions: List<BarAction>) {
     val s = entry.scenario
     Text("${s.number.toString().padStart(2, '0')}  ${s.title}", style = MaterialTheme.typography.headlineSmall)
     Text(s.summary)
     s.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    StartPanel(controller, entry, onBack, onNext)
+    Text(
+        if (entry.editable) "${entry.fileName} in ${controller.platform.scenarios?.location}" else "Bundled with the app (read only, duplicate to edit)",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val edit = if (entry.editable) {
+        BarAction("Edit scenario", icon = BarIcons.Edit) { controller.editScenario(entry) }
+    } else {
+        BarAction("Duplicate to edit", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) }
+    }
+    StartPanel(controller, entry, onBack, onNext, extra = listOf(edit) + listActions)
+    ScenarioSections(controller, s, entry)
+}
 
+/** The scenario as it was run, for the Scenario tab of the run screen (06-ui-ux.md section 2.3). */
+@Composable
+internal fun ScenarioIntro(controller: TesterController, s: Scenario, modifier: Modifier) {
+    val entry = controller.catalog.filterIsInstance<CatalogEntry.Valid>().firstOrNull { it.scenario == s }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(s.summary)
+        s.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (s.instructions.isNotEmpty()) {
+            SectionTitle("Instructions")
+            s.instructions.forEachIndexed { i, line -> Text("${i + 1}. $line") }
+        }
+        if (entry == null) {
+            Text("Run from an edited version of the scenario.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ScenarioSections(controller, s, entry)
+    }
+}
+
+/** Expected outcome, what the reader needs, validation and the flow. [entry]: null for a draft (no catalog checks). */
+@Composable
+private fun ScenarioSections(controller: TesterController, s: Scenario, entry: CatalogEntry.Valid?) {
     SectionTitle("Expected")
     s.outcomes.forEach { Text("${it.question}  →  ${it.expected}") }
 
-    SectionTitle("Needs")
-    if (entry.capabilities.isEmpty()) Text("Nothing from the reader: it stays idle")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        entry.capabilities.forEach { c ->
-            AssistChip(onClick = {}, label = { Text(c.capability.name + if (c.optional) " (optional)" else "") })
+    if (entry != null) {
+        SectionTitle("Needs")
+        if (entry.capabilities.isEmpty()) Text("Nothing from the reader: it stays idle")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            entry.capabilities.forEach { c ->
+                AssistChip(onClick = {}, label = { Text(c.capability.name + if (c.optional) " (optional)" else "") })
+            }
         }
     }
 
-    if (entry.issues.isNotEmpty()) {
+    if (entry != null && entry.issues.isNotEmpty()) {
         SectionTitle("Validation")
         entry.issues.forEach { issue ->
             Text(

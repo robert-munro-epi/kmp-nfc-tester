@@ -53,6 +53,7 @@ object MarkdownReport {
     private fun details(run: Run, tz: TimeZone): List<String> {
         val out = mutableListOf("Result: ${run.verdict.text}", "")
         (run.finishedAt ?: run.startedAt).let { at -> local(at, tz)?.let { out += "- Time: ${hm(it)}:${two(it.second)}" } }
+        run.underTest?.let { out += "- Under test: ${it.text}" }
         out += "- Mode: ${run.mode.name.lowercase()}"
         out += "- Parameters: ${if (run.parameters.isEmpty()) "none" else run.parameters.entries.joinToString(", ") { "${it.key} = ${it.value.content}" }}"
         out += "- Expected: ${expected(run)}"
@@ -76,6 +77,25 @@ object MarkdownReport {
         if (decoded.isNotEmpty()) out += listOf("", "Decoded:") + decoded
         val notes = run.events.mapNotNull { (it.event as? TraceEvent.Note)?.text }
         if (notes.isNotEmpty()) out += listOf("", "Notes:") + notes.map { "- $it" }
+        if (run.snapshots.isNotEmpty()) {
+            out += listOf("", "Snapshots:")
+            run.snapshots.inTimeOrder().forEach { s ->
+                val time = local(s.at, tz)?.let { "${hm(it)}:${two(it.second)}" } ?: s.at
+                val head = listOfNotNull(
+                    "${s.number}",
+                    s.kindText,
+                    time,
+                    s.offsetText?.let { "$it from the run start" },
+                    s.lastStep?.let { "after $it" },
+                ).joinToString(", ")
+                out += "- $head${s.note.takeIf { it.isNotBlank() }?.let { ": ${it.replace("\n", " ")}" } ?: ""}"
+                s.state?.let { out += "  - State: $it" }
+                s.testerImage?.let { out += "  - Tester app: ![tester app ${s.number}]($it)" }
+                s.phoneImage?.let { out += "  - Phone${s.phoneDevice?.let { d -> " ($d)" } ?: ""}: ![phone ${s.number}]($it)" }
+                s.cameraImage?.let { out += "  - Camera${s.cameraDevice?.let { d -> " ($d)" } ?: ""}: ![camera ${s.number}]($it)" }
+                s.problems.forEach { out += "  - $it" }
+            }
+        }
         out += ""
         return out
     }

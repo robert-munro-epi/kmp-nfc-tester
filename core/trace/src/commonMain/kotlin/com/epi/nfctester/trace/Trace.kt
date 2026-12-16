@@ -33,6 +33,10 @@ data class SessionInfo(
     val appVersion: String = "",
     val device: DeviceSnapshot = DeviceSnapshot(),
     val selfTest: String = "not run",
+    /** The Markdown report this session was read from (ReportImport), or null when recorded here. */
+    val importedFrom: String? = null,
+    /** Name the tester gave the session in Reports; empty shows the file name. */
+    val title: String = "",
 )
 
 @Serializable
@@ -63,7 +67,86 @@ data class Run(
     val testerNote: String = "",
     val verdict: Verdict = Verdict.NOT_RUN,
     val modified: Boolean = false,
+    val snapshots: List<Snapshot> = emptyList(),
+    /** Phone, app build and environment under test when the run was saved; null in older sessions (use the session's). */
+    val underTest: UnderTest? = null,
 )
+
+/** What a run tested (07-trace-and-reports.md section 2): kept per run so runs from different phones or builds compare. */
+@Serializable
+data class UnderTest(
+    val phone: String = "",
+    /** "iOS" or "Android". */
+    val phoneOs: String = "",
+    val appBuild: String = "",
+    val environment: String = "",
+) {
+    val missing: Boolean get() = phone.isBlank() || appBuild.isBlank()
+
+    val phoneText: String get() = listOf(phone, phoneOs.takeIf { it.isNotBlank() }?.let { "($it)" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+
+    /** For example "Xiaomi 14T Pro (Android), build 2.4.1 (812), staging". */
+    val text: String
+        get() = listOf(phoneText, appBuild.takeIf { it.isNotBlank() }?.let { "build $it" }, environment)
+            .filterNotNull().filter { it.isNotBlank() }.joinToString(", ").ifEmpty { "not set" }
+
+    companion object {
+        fun of(s: SessionInfo) = UnderTest(s.phone, s.phoneOs, s.appBuild, s.environment)
+    }
+}
+
+/** What the run tested: its own record, or the session's for older files. */
+fun Run.underTestOr(session: SessionInfo?): UnderTest = underTest ?: session?.let { UnderTest.of(it) } ?: UnderTest()
+
+/**
+ * A moment of a run the tester recorded (07-trace-and-reports.md section 2.2): what the tester chose to keep
+ * from the run state, the tester app screen and the screen of the phone under test. Images are PNG files next
+ * to the session, [testerImage] and [phoneImage] are their paths relative to the session file.
+ */
+@Serializable
+data class Snapshot(
+    val number: Int,
+    val at: String,
+    /** "manual", "step" (at a scenario item), "result" (taken when the run ended) or "camera" (tapped on the camera phone). */
+    val kind: String,
+    /** Number of trace events recorded when it was taken. */
+    val eventCount: Int,
+    val note: String = "",
+    /** Run status line, when the run state was chosen. */
+    val state: String? = null,
+    val lastStep: String? = null,
+    val testerImage: String? = null,
+    val phoneImage: String? = null,
+    val phoneDevice: String? = null,
+    /** Photo of the phone under test from the camera phone (06-ui-ux.md section 2.12). */
+    val cameraImage: String? = null,
+    val cameraDevice: String? = null,
+    /** Why an image chosen is missing, for example the phone app blocks screenshots. */
+    val problems: List<String> = emptyList(),
+    /** When, in ms since the run start (as [TraceEntry.t]); negative for a photo tapped just before the start. */
+    val t: Double? = null,
+) {
+    /** How it was taken, in words. */
+    val kindText: String
+        get() = when (kind) {
+            "result" -> "end of run"
+            "step" -> "step"
+            "camera" -> "tapped on the camera phone"
+            else -> "taken by the tester"
+        }
+
+    /** Time from the run start, for example "+2.4 s". */
+    val offsetText: String?
+        get() = t?.let {
+            val tenths = kotlin.math.round(it / 100).toLong()
+            val sign = if (tenths < 0) "-" else "+"
+            val a = kotlin.math.abs(tenths)
+            "$sign${a / 10}.${a % 10} s"
+        }
+}
+
+/** Snapshots in the order they were taken; tapped photos arrive late, so by [Snapshot.t] when known. */
+fun List<Snapshot>.inTimeOrder(): List<Snapshot> = sortedWith(compareBy<Snapshot> { it.t ?: Double.MAX_VALUE }.thenBy { it.number })
 
 /** A question of the scenario with its expected outcome and, once asked, the tester's answer. Labels are copied so reports are self contained. */
 @Serializable

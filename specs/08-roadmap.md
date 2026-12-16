@@ -57,17 +57,35 @@ Each phase ends with a usable app and its own acceptance check.
   - Range test in the same section: live link meter while moving the phone, with the Android reader settings to compare (presence check interval, NFC-A only).
   - Scenarios that need a capability the reader lacks (04 needs FIELD_CONTROL) show "Desktop only" in the list, and Start is disabled with the reason. Missing optional capabilities only show a note.
   - Reports in app storage, shared with the share sheet (Markdown and session JSON). The screen stays on during a run or check. The top bar respects the status bar.
-  - Phone layout: bottom navigation, Result and Communication tabs on the run screen, collapsible timeline filters (06-ui-ux.md section 1.2).
+  - Phone layout: bottom navigation, Answers, Communication and Problems tabs on the run screen, collapsible timeline filters (06-ui-ux.md section 1.2).
 
 ### P4 Authoring
 - Visual scenario editor (form and JSON views, validation, platform check, run draft).
 - Import and export of scenario files.
 - `ask_after` support for questions asked mid flow.
 - **Done when**: a QA lead creates a new scenario in the editor only, runs it on both platforms, and exports the report.
+- As built (the QA lead check is still to do):
+  - Scenario editor (06-ui-ux.md section 2.8): outline and forms, JSON view kept in sync, problems panel that jumps to the item, platforms panel, run draft.
+  - Scenario store: workspace `scenarios/` folder on desktop, app storage on Android; import with the system file picker, export with a file dialog (desktop) or the share sheet (Android).
+  - `ask_after` in the runner and the run screen (05-scenario-format.md section 7.1); questions of taps that never ran are left out of the report.
+
+### P5 Parity and variance round (current)
+The P1, P3 and P4 acceptance checks need evidence from real phones, and the iPhone and Android wallets behave differently (section 5.1). This phase builds the tools to collect and compare that evidence, then uses them.
+- Tools to collect and compare evidence (as built, see the list below).
+- Side by side runs: the Python tool and this app, the same scenario, the same phone and app build; then iPhone and Android with the same app build. Every run records what was under test.
+- Findings in section 5.1, raised with the wallet team where the wallet is at fault.
+- **Done when**: P1 parity is signed off (then the Python tool is frozen, decision 6), the P3 and P4 checks are done, and every row of section 5.1 is explained or has a ticket, with per OS expectations in scenarios where the difference is accepted.
+- As built:
+  - Snapshots of a run (state, tester app screen, phone under test screen over adb, photo from the camera phone) kept with the session, by hand, at each step, at the run end, or by tapping the camera phone screen (placed by tap time); iPhone camera phones over USB through usbmuxd (06-ui-ux.md section 2.12).
+  - Compare two runs side by side (flow aligned by step, differing values decoded, result, details, snapshots) (06-ui-ux.md section 2.13).
+  - Phone, app build and environment under test saved with each run and shown in the top bar, start panel, results, Reports and Compare (06-ui-ux.md section 2.1, 07-trace-and-reports.md section 2).
+  - Reports New report, rename in place, and Import report (Python tester and Markdown reports, session JSON) to compare with runs here (07-trace-and-reports.md section 7).
+  - NFC Tester Camera, a Compose Multiplatform app for a second phone (Android and iOS) that photographs the phone under test for snapshots.
+  - Under test can be set on a saved report, per run or for all runs (06-ui-ux.md section 2.9).
+  - Snapshot images are scaled (default 1024 px longest side, JPEG) to keep reports small for AI tools (06-ui-ux.md section 2.12).
 
 ### Later (not planned)
 - Windows and Linux desktop builds (PC/SC already portable; mostly control code and driver checks).
-- Side by side comparison of two runs.
 - iOS viewer for traces and reports.
 - PDF export (dropped for now; print to PDF from an HTML rendering would avoid a library).
 
@@ -81,7 +99,7 @@ Each phase ends with a usable app and its own acceptance check.
 | Runner | Each scenario against `FakeTransport` profiles: happy wallet, wallet that refuses everything with 6A81, phone lifted early, phone never lifted, field control refused, stale connection after field cycle, no phone for tap 2. Checks run status, problems and verdict | core-scenario commonTest with kotlinx-coroutines-test virtual time |
 | Trace | JSON round trip, Markdown output snapshot | core-trace commonTest |
 | UI | Screenshot or semantic tests for timeline, inspector and run screen fed from `ReplayTransport` | ui tests (desktop) |
-| Hardware | Manual checklist per release: each scenario on macOS with ACR122U (and uTrust 3700 F, ACR1552U when available) and on Android, with a real iPhone and the Epi app. Results saved in `reports/` and committed | QA |
+| Hardware | Manual checklist per release: each scenario on macOS with ACR122U (and uTrust 3700 F, ACR1552U when available) and on Android, with a real iPhone and the Epi app. Results saved in `reports/` (local) and attached to the release ticket | QA |
 
 Hardware behaviour can only be confirmed on hardware. Anything not confirmed stays marked `unconfirmed` in scenarios and specs.
 
@@ -95,12 +113,12 @@ Hardware behaviour can only be confirmed on hardware. Anything not confirmed sta
 | Android phone to iPhone link unstable (antenna placement) | Flaky runs on Android | Self test with repeated SELECT PPSE, placement tips |
 | Step mode is of limited use with iPhones (about 3 s silence ends the session) | Developers expect to pause freely | Clear warning; promote replay transport and cards for step debugging |
 | EMVCo copyright and restricted scheme documentation in dictionary texts or decoders | Legal, contractual | Own wording plus document and section references only; restricted documents never committed |
-| Sensitive data (tokens, cryptograms) in traces committed to `reports/` | Privacy, data in git history | Test wallets only; masking option for Markdown; privacy note on first save. Confirm with security that test tokens may be committed |
+| Sensitive data (tokens, cryptograms) in shared traces | Privacy | `reports/` is git-ignored; test wallets only; masking option for Markdown; privacy note on first save |
 
 ## 4. Decisions (were open questions)
 
 1. PDF export: dropped. Markdown and JSON only.
-2. Shared scenarios and reports: committed to the repo `scenarios/` and `reports/` folders (02-architecture.md section 6).
+2. Shared scenarios and reports: scenarios committed to the repo `scenarios/` folder; reports stay local in `reports/` (git-ignored, 02-architecture.md section 6).
 3. Android minimum: Android 15 (API 35).
 4. macOS app: unsigned for now, run from IntelliJ or built with `packageDmg`.
 5. TTQ, CTQ and IAD decoders: best effort for now. Scheme docs for Bancontact, Cartes Bancaires, Girocard, Mastercard and Visa exist internally as restricted content and are never added to the repo; decoders can be written from them in our own words (04-emv-engine.md section 7.1).
@@ -120,8 +138,11 @@ The scenarios were written from iPhone behaviour. Android runs show differences 
 | Hardware check (Android terminal) | Android terminal, 2026-12-11 | After 5 s without commands the phone under test closed the session (presence check said gone). | Waits and step-through pauses between commands end the link on an Android terminal; check the same on macOS and with an iPhone. |
 | 00 Happy path (Android terminal) | Android terminal, 2026-12-11 | Same commands as macOS, but GPO C5 = 00 and GENERATE AC 6985, where macOS got C5 = 85 and ARQC. The phone was already on the terminal when the run started. | Resolved: with reader mode kept on from connect to disconnect, 00 passed on the Android terminal (ARQC, 16:47). Likely cause was Android's own tag scan between runs. |
 
+| 00 Happy path (macOS, ACR122U) | iPhone and Android, 2026-12-16 | iPhone (token PAN ending 1846, 9 runs with both testers): GPO C5 = 85 ('ready') every time, then GENERATE AC 6985 every time, app shows 'Card error' or 'Something went wrong'. Android (Xiaomi, PAN ending 3465, 4 runs): C5 = 85 gave ARQC and 'Payment completed' (2 runs); C5 = 00 gave GENERATE AC 6985 (1 run); GPO itself 6985 (1 run). Commands are byte identical in all runs (only date, time and unpredictable number differ); the card data seen by the terminal (PPSE, FCI, PDOL, AIP 0B80, AFL, CDOL1) is the same on both phones. iPhone SELECT AID takes about 790 ms, Android about 365 ms. | iPhone: the wallet says ready and then refuses the cryptogram; ask the wallet team (Face ID or key state not passed to the NFC handler?). Android: C5 shows whether the wallet will pay; failures just after unlocking fit the wallet's own Face ID window (Dev/QA 300 s and 5 payments, INT 60 s and 1 payment) rather than the screen lock; the ATC went from 000B to 0016 between the two passes with only 2 runs recorded in between. Terminal: after GPO 6985 both testers carry on with recorded data where a real terminal would stop. |
+| 00 Happy path, Python tool | Android, 2026-12-10 | Older app build showed 'Payment completed' although GENERATE AC was 6985 (and in 02 Card removal although the phone was lifted before GPO). Today's builds show 'Card error'. | Treat as fixed in the app; recheck once with the current build. |
+
 ### 5.2 Results log: Android phone under test (2026-12-11)
-Terminal: Motorola edge 50 fusion in reader mode (P3 build). Phone under test: Android phone with the Epi wallet (not an iPhone). Kept as raw input for the side by side Android and iOS round, which happens once the tooling is in a good place. Not analysed yet.
+Terminal: Motorola edge 50 fusion in reader mode (P3 build). Phone under test: Android phone with the Epi wallet (not an iPhone). Kept as raw input for the side by side Android and iOS round (P5). Not analysed yet.
 
 | Scenario | Verdict | Tester saw | Trace |
 | --- | --- | --- | --- |

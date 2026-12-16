@@ -169,7 +169,7 @@ Types: `duration_ms`, `int`, `amount_minor`, `string`. Referenced as `"${gpo_del
 ]
 ```
 - `expected` must be an id from `outcomes.json`.
-- `ask_after` (optional) is a tap id: the question is shown as soon as that tap has ended (the run continues in the background only after the answer, so the waits still hold). Without it, questions are asked after the run.
+- `ask_after` (optional) is a tap id: the question is shown as soon as that tap has ended (after its lift). The run waits for the answer (Continue) before the next flow item, so a `wait` after that tap starts only once the tester answers; use it where tester time between taps does not matter. Without it, questions are asked after the run. Mid run answers stay editable until the run is saved.
 - If the run stops before a tap with a question (for example `no_second_tap`), that question is not asked.
 - PASS needs every asked answer to match. A note is mandatory if any answer is `other`.
 
@@ -399,6 +399,6 @@ Note: the Python file has `delay_configurable` but no `delay_prompt`, so the del
      {"op": "read_records", "fallback_afl": "AFL_FB", "expect": {"sw": "9000"}},
      {"op": "generate_ac", "fallback_data": "GAC_FB", "expect": {"sw": "9000"}}]}]}
 ```
-Kept as in Python: both questions are asked after the run. Asking the tap 2 question right after tap 2 (`ask_after`) would be nicer, but it would add tester time inside the timed window, so it is left for a later change.
+Kept as in Python: both questions are asked after the run. `ask_after` now exists (section 7.1), but asking the tap 2 question right after tap 2 would add tester time inside the timed window, so this scenario does not use it.
 
 The migration is kept as an automated test (`core/scenario` `PythonMigrationTest`): migrating each Python file must give the same structure as the committed `scenarios/<id>.scenario.json`. Texts (summary, notes, instructions, labels, messages, prompts, questions) and outcome ids were edited by hand after the migration, so the test ignores them.

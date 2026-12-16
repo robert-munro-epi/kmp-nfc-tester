@@ -18,3 +18,9 @@ __pycache__/
 
 # EMVCo and card scheme documents are kept locally only (see docs/README.md)
 docs/*.pdf
+
+# Xcode per-user state
+xcuserdata/
+
+# Session reports and snapshot images stay local (share them by attaching the files)
+reports/

@@ -29,7 +29,8 @@ class DecodersTest {
     fun aflListsCommands() {
         val decoded = Decoders.afl(h("1001010018020400"))
         assertEquals("2 entries, 4 records", decoded.summary)
-        assertEquals("SFI 2, records 1 to 1, 0 used for offline data authentication", decoded.fields.first().meaning)
+        assertEquals("File SFI 2: record 1, none signed for offline authentication", decoded.fields.first().meaning)
+        assertEquals("File SFI 3: records 2 to 4, the first 1 signed for offline authentication", Decoders.afl(h("1001010018020401")).fields[1].meaning)
         assertTrue(decoded.notes.contains("READ RECORD SFI 3 rec 4: 00 B2 04 1C 00"))
     }
 
@@ -68,6 +69,16 @@ class DecodersTest {
     fun track2MasksThePan() {
         val decoded = Decoders.decode("track2", h("4761739001010010D2812201123456789F"))!!
         assertEquals("476173******0010, expires 2812", decoded.summary)
+    }
+
+    @Test
+    fun terminalAndWalletValuesInPlainWords() {
+        assertEquals("Merchant terminal, attended, offline with online capability", Decoders.terminalType(h("22")).summary)
+        assertEquals("00 Purchase (goods and services)", Decoders.transactionType(h("00")).summary)
+        assertEquals("85: Wallet ready", Decoders.epiC5(h("85")).summary)
+        assertEquals("00: Wallet locked", Decoders.epiC5(h("00")).summary)
+        val caps = Decoders.decode("terminal_capabilities", h("E0B8C8"))!!
+        assertTrue("CVM: no CVM required" in caps.summary && "Security: CDA" in caps.summary, caps.summary)
     }
 
     @Test

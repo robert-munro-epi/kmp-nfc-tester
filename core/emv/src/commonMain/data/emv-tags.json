@@ -345,7 +345,8 @@
     "format": "n",
     "length": "1",
     "description": "Kind of transaction; 00 is a purchase.",
-    "ref": "B3 Annex A"
+    "ref": "B3 Annex A",
+    "decoder": "transaction_type"
   },
   "9F02": {
     "name": "Amount, Authorised (Numeric)",
@@ -618,7 +619,8 @@
     "format": "b",
     "length": "3",
     "description": "Card input, cardholder verification and security capabilities of the terminal.",
-    "ref": "B3 Annex A, B3 C3 (Annex A2 in Book 4)"
+    "ref": "B3 Annex A, B3 C3 (Annex A2 in Book 4)",
+    "decoder": "terminal_capabilities"
   },
   "9F34": {
     "name": "Cardholder Verification Method Results",
@@ -636,7 +638,8 @@
     "format": "n",
     "length": "1",
     "description": "Environment, attendance and communication ability of the terminal; 22 is an attended, offline with online capability, merchant terminal.",
-    "ref": "B3 Annex A"
+    "ref": "B3 Annex A",
+    "decoder": "terminal_type"
   },
   "9F36": {
     "name": "Application Transaction Counter",
@@ -842,8 +845,9 @@
     "name": "Proprietary data C5",
     "source": "proprietary",
     "format": "b",
-    "description": "Proprietary, seen in the Epi wallet's GPO answer. Meaning unknown.",
-    "ref": "none"
+    "description": "Proprietary, in the Epi wallet's GPO answer. Not specified anywhere we have; the meaning shown is what we have seen on phones.",
+    "ref": "none",
+    "decoder": "epi_c5"
   },
   "DF20": {
     "name": "Proprietary data DF20",

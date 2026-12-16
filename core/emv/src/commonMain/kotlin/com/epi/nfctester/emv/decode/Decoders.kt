@@ -24,6 +24,10 @@ object Decoders {
         "cvm_results" to Cvm::results,
         "track2" to ::track2,
         "iad" to ::iad,
+        "terminal_capabilities" to Tables.terminalCapabilities::decode,
+        "transaction_type" to ::transactionType,
+        "terminal_type" to ::terminalType,
+        "epi_c5" to ::epiC5,
     )
 
     val ids: Set<String> get() = byId.keys
@@ -63,8 +67,12 @@ object Decoders {
             DecodedField(
                 position = "entry ${i + 1}",
                 raw = value.copyOfRange(i * 4, i * 4 + 4).toHex(" "),
-                meaning = "SFI ${e.sfi}, records ${e.firstRecord} to ${e.lastRecord}, " +
-                    "${e.offlineAuthRecords} used for offline data authentication",
+                meaning = "File SFI ${e.sfi}: " +
+                    (if (e.firstRecord == e.lastRecord) "record ${e.firstRecord}" else "records ${e.firstRecord} to ${e.lastRecord}") +
+                    when (e.offlineAuthRecords) {
+                        0 -> ", none signed for offline authentication"
+                        else -> ", the first ${e.offlineAuthRecords} signed for offline authentication"
+                    },
             )
         }
         val commands = Afl.records(value).map { "READ RECORD SFI ${it.sfi} rec ${it.record}: ${it.command.toHex(" ")}" }
@@ -72,7 +80,7 @@ object Decoders {
             title = "Application File Locator",
             summary = "${entries.size} entries, ${commands.size} records",
             fields = fields,
-            notes = notes + commands,
+            notes = notes + "The card asks the terminal to read these records next (one READ RECORD each):" + commands,
             reference = "B3 10.2",
         )
     }
@@ -127,6 +135,63 @@ object Decoders {
             summary = WalletFlag.describe(value),
             fields = fields,
             notes = notes + if (value.size != 3) listOf("Expected 3 bytes, got ${value.size}") else emptyList(),
+        )
+    }
+
+    /** Transaction Type, tag 9C (first two digits of the ISO 8583 processing code). */
+    fun transactionType(value: ByteArray): Decoded {
+        val code = value.toHex()
+        val meaning = when (code) {
+            "00" -> "Purchase (goods and services)"
+            "01" -> "Cash withdrawal"
+            "09" -> "Purchase with cashback"
+            "20" -> "Refund"
+            "30" -> "Balance inquiry"
+            else -> "Other (ISO 8583 processing code $code)"
+        }
+        return Decoded("Transaction Type", "$code $meaning", listOf(DecodedField("value", code, meaning)), reference = "B3 Annex A")
+    }
+
+    /** Terminal Type, tag 9F35 (B4 Annex A1). Two digits: who operates it, then attendance and online ability. */
+    fun terminalType(value: ByteArray): Decoded {
+        val code = value.toHex()
+        if (code.length != 2) return raw("Terminal Type", value, "expected 1 byte", "B4 A1")
+        val operator = when (code[0]) {
+            '1' -> "Financial institution"
+            '2' -> "Merchant"
+            '3' -> "Cardholder"
+            else -> "Unknown operator"
+        }
+        val kind = when (code[1]) {
+            '1' -> "attended, online only"
+            '2' -> "attended, offline with online capability"
+            '3' -> "attended, offline only"
+            '4' -> "unattended, online only"
+            '5' -> "unattended, offline with online capability"
+            '6' -> "unattended, offline only"
+            else -> "unknown"
+        }
+        return Decoded(
+            "Terminal Type",
+            "$operator terminal, $kind",
+            listOf(DecodedField("digit 1", code[0].toString(), "Operated by: $operator"), DecodedField("digit 2", code[1].toString(), kind.replaceFirstChar { it.uppercase() })),
+            reference = "B4 A1",
+        )
+    }
+
+    /** Epi wallet tag C5 in the GPO answer. Proprietary: only what we have seen on phones. */
+    fun epiC5(value: ByteArray): Decoded {
+        val code = value.toHex()
+        val meaning = when (code) {
+            "85" -> "Wallet ready: seen when the wallet is unlocked and pays"
+            "00" -> "Wallet locked: seen when the wallet needs unlocking (wallet action required)"
+            else -> "Not seen before"
+        }
+        return Decoded(
+            "Proprietary data C5",
+            "$code: ${meaning.substringBefore(':')}",
+            listOf(DecodedField("value", code, meaning)),
+            notes = listOf("Observed on the Epi wallet, not from a specification."),
         )
     }
 

@@ -160,8 +160,14 @@ private fun TreeTab(i: Inspection, selected: TreeNode?, onSelect: (TreeNode) -> 
                 Text(i.response.copyOfRange(n.start, n.end).toHex().drop(2 * (n.end - n.start - n.length)).spaced(), fontFamily = FontFamily.Monospace)
             }
             if (isSel) {
+                TagDictionary.all[n.tag]?.let { info -> Text(info.description, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                n.decoded?.let { DecodedView(n.tag, it) }
                 TagDictionary.all[n.tag]?.let { info ->
-                    Text("${info.description} Format ${info.format}, from the ${info.source}${info.ref?.let { ", $it" } ?: ""}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Format ${info.format}, from the ${info.source}${info.ref?.takeIf { it != "none" }?.let { ". Book: $it" } ?: ""}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Text("Selected: the Hex tab highlights it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

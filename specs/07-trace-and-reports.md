@@ -42,8 +42,11 @@ Status: draft
     val testerNote: String,
     val verdict: String,            // NOT RUN, PASS, FAIL, INCONCLUSIVE
     val modified: Boolean,
+    val underTest: UnderTest?,      // phone, phoneOs, appBuild, environment when the run was saved; null in older files
 )
 ```
+
+`Run.underTest` (as built): the phone, app build and environment under test are copied from the session details into each run when it is saved, so changing them mid session does not relabel earlier runs, and runs from different phones or builds can be compared. Older files without it use the session's values. The Markdown report adds "- Under test: ..." to each run.
 
 ### 2.1 Trace events
 
@@ -69,12 +72,15 @@ Bytes are stored as uppercase hex without spaces. Times in milliseconds with one
 
 As built (P1): the model lives in `core/trace` (`Trace.kt`). `Breakpoint` and `dolSources` were added in P2. Outcome questions are asked after the run (also for outcomes with `ask_after`), so `OutcomeAsked` is not recorded yet.
 
+### 2.2 Snapshots
+`Run.snapshots`: what the tester recorded at a moment of the run (06-ui-ux.md section 2.12). Fields: number, at, kind (`manual`, `step` at a scenario item, `result` when taken as the run ended, or `camera` when tapped on the camera phone), t (ms from the run start, like trace entries; negative for a tap just before the start), event_count (events in the trace at that time), note, state, last_step, tester_image, phone_image, phone_device, camera_image, camera_device, problems (why a chosen image is missing, skipped step snapshots). Images are files in `reports/<session>.snapshots/<run>-snapshot-<n>-tester.png`, `-phone.png` and `-camera.jpg`; the session stores their paths relative to the session file, the Markdown report links them. Snapshots taken after the run is saved rewrite the session. Deleting a session deletes the folder; sharing it on Android includes the images.
+
 ## 3. Verdict and problems
 Calculated by core-scenario from the run (rules in 01-product-spec.md section 7.2) and stored in the run, so reports do not need the scenario code. If the calculation changes in a later version, the stored verdict is kept and the viewer shows a note if a recalculation would differ.
 
 ## 4. Files
 
-- Session: `reports/<yyyyMMdd-HHmmss>-<tester>.nfcsession.json` plus the Markdown report next to it with the same name and `.md`, both in the workspace `reports/` folder (see 02-architecture.md section 6). Both are rewritten after every run.
+- Session: `reports/<yyyyMMdd-HHmmss>-<tester>.nfcsession.json` plus the Markdown report next to it with the same name and `.md`, both in the workspace `reports/` folder (see 02-architecture.md section 6). Both are rewritten after every run. Snapshot images go in `<same name>.snapshots/` (section 2.2).
 - Single run export: `<scenario-id>-<yyyyMMdd-HHmmss>.nfctrace.json` (a `SessionFile` with one run).
 - JSON is pretty printed, UTF-8, stable key order, so it diffs well in git and tickets.
 
@@ -132,3 +138,16 @@ Notes:
 
 ## 6. JSON export
 The session or run file itself. This is the format to attach to tickets for developers; it can be opened in the app (Reports, Open file) with full timeline and inspector, and replayed with the replay transport.
+
+## 7. Importing reports (as built)
+
+Reports, Import report reads a Markdown report of the Python tester (NfcPaymentTesterApp) or of this app (section 5), or a `.nfcsession.json`, and saves it as the session `imported-<file name>` (with `-2`, `-3` when taken), so it can be opened and compared with runs made here (06-ui-ux.md section 2.13).
+
+- Header: date (local time), tester, phone ("model (OS)" when written so), app build and environment, reader name, firmware, self test and RF field control (the Python "Reader" line or this app's "Terminal" line). `SessionInfo.importedFrom` keeps the file name; Python reports get platform "Python tester" and tester app "NfcPaymentTesterApp".
+- Runs: one per scenario heading or "Attempt n of m". Result, time (the end of the run; the start is that minus the step times), expected and observed, tester notes, reader run status, mode, under test, problems ("Condition not provoked"), warnings, reader notes and notes (as Note events).
+- Steps from the table: a 4 digit status word is an APDU with command, response and time (a row "(sent N times)" becomes N APDUs); other status texts are failed APDUs (for example "Link lost"); waits, phone lifted (with commands and time when sending), RF field rows and "Waiting for the phone" become their events. All steps are in tap 1.
+- Scenarios are matched to the catalog by number and title (or the title alone), so the imported run has the scenario id and questions of the scenario here; otherwise the id is `imported-<number>`. Outcome labels are matched to `outcomes.json` by label, or by their first phrase (the labels were reworded since the Python tester).
+- Not in a report, so empty: taps, step ids, gaps, expectations, DOL sources, parameters, the scenario file (Compare shows "not recorded"), snapshots. Compare matches the steps by label (ignoring an amount such as "GPO 10.00 EUR") when either run has no step ids.
+
+`SessionInfo.title` is the name given in Reports (empty shows the file name); renaming does not rename the files. What was under test (`Run.underTest`, and the session fields when set for all runs) can be set after saving, for example on imported or older reports (06-ui-ux.md section 2.9).
+

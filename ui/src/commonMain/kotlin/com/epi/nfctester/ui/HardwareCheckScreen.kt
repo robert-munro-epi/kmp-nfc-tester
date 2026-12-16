@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,13 @@ import com.epi.nfctester.transport.fake.FakeTransport
 internal fun HardwareCheckScreen(controller: TesterController) {
     var rangeMode by rememberSaveable { mutableStateOf(false) }
     val transport = controller.transport
+    // Leaving the section frees the reader for scenarios.
+    DisposableEffect(controller) {
+        onDispose {
+            controller.range.stop()
+            if (controller.check.running) controller.check.cancel()
+        }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 900.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

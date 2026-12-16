@@ -17,6 +17,7 @@ import com.epi.nfctester.transport.fake.FakeTransport
 import com.epi.nfctester.transport.fake.SimulatedEpiWallet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -227,5 +228,36 @@ class ScenarioRunnerTest {
         assertEquals(2, pauses)
         assertEquals(RunStatus.COMPLETED, result.status)
         assertTrue(!result.modified)
+    }
+
+    @Test
+    fun askAfterWaitsForTheAnswerBeforeTheNextTap() = runTest {
+        val happy = scenarios.getValue("happy-path")
+        val tap = happy.taps.single()
+        val scenario = happy.copy(
+            flow = listOf(tap.copy(id = "first"), tap.copy(id = "second")),
+            outcomes = listOf(
+                com.epi.nfctester.scenario.ScenarioOutcome("one", "After tap 1?", "success", askAfter = "first"),
+                com.epi.nfctester.scenario.ScenarioOutcome("two", "After tap 2?", "success"),
+            ),
+        )
+        val asked = mutableListOf<Pair<String, List<String>>>()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val host = object : RunnerHost {
+            override suspend fun askOutcomes(tapId: String, outcomeIds: List<String>) {
+                asked += tapId to outcomeIds
+                answer.await()
+            }
+        }
+        val fake = FakeTransport()
+        val runner = ScenarioRunner(fake, scenario, host = host, timeSource = testScheduler.timeSource)
+        backgroundScope.tester(runner, fake)
+        val result = backgroundScope.async { runner.run() }
+        testScheduler.advanceTimeBy(30_000)
+        assertEquals(listOf("first" to listOf("one")), asked)
+        assertTrue(runner.status.value is RunnerStatus.Asking)
+        answer.complete(Unit)
+        assertEquals(RunStatus.COMPLETED, result.await().status)
+        assertEquals(1, asked.size)
     }
 }

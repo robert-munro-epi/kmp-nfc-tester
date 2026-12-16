@@ -37,15 +37,18 @@ class HardwareCheck(private val scope: CoroutineScope, private val timeSource: T
         private set
     var remaining by mutableStateOf<Duration?>(null)
         private set
-    private var job by mutableStateOf<Job?>(null)
+    private var job: Job? = null
     private var skipRequested = false
 
-    val running: Boolean get() = job?.isActive == true
+    /** Snapshot state, so screens see the end of the check (a Job's isActive is not observable). */
+    var running by mutableStateOf(false)
+        private set
 
     fun start(transport: NfcTransport) {
         if (running) return
         lines.clear()
         skipRequested = false
+        running = true
         job = scope.launch {
             try {
                 run(transport)
@@ -54,6 +57,7 @@ class HardwareCheck(private val scope: CoroutineScope, private val timeSource: T
             } finally {
                 prompt = null
                 remaining = null
+                running = false
             }
         }
     }
