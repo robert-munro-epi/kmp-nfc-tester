@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,8 +87,8 @@ internal fun ScenarioEditor(controller: TesterController, e: EditorState) {
             onDismissRequest = { confirm = null },
             title = { Text("$label?") },
             text = { Text(if (label.startsWith("Delete")) "The file is removed from ${controller.platform.scenarios?.location}." else "Your changes are not saved and will be lost.") },
-            confirmButton = { TextButton(onClick = { confirm = null; action() }) { Text(label) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            confirmButton = { DangerButton(label, onClick = { confirm = null; action() }) },
+            dismissButton = { QuietButton("Cancel", onClick = { confirm = null }) },
         )
     }
     val store = controller.platform.scenarios
@@ -289,7 +288,7 @@ private fun SmallIcon(label: String, icon: ImageVector, enabled: Boolean, onClic
 
 @Composable
 private fun AddButton(what: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text("+ $what") }
+    QuietButton("+ $what", onClick = onClick)
 }
 
 // Forms ---------------------------------------------------------------------------------------------------------
@@ -458,6 +457,7 @@ private fun StepForm(key: String, st: Step, set: (Step) -> Unit) {
         StepOp.READ_RECORDS -> HexIn("Fallback AFL", st.fallbackAfl, "$key.afl") { set(st.copy(fallbackAfl = it)) }
         StepOp.GENERATE_AC -> {
             Choice("Request", listOf<CryptogramType?>(null) + CryptogramType.entries, st.request, { it?.name ?: "default (ARQC)" }) { set(st.copy(request = it)) }
+            Check("Ask for CDA (P1 bit 10, ARQC 80 becomes 90)", st.cda == true) { set(st.copy(cda = it.takeIf { v -> v })) }
             HexIn("Fallback CDOL data", st.fallbackData, "$key.fdata") { set(st.copy(fallbackData = it)) }
             StepTerminal(key, st, set)
         }
@@ -497,7 +497,7 @@ private fun Step.withOp(op: StepOp): Step {
         StepOp.SEND_UNTIL_LIFT -> common.copy(hex = hex)
         StepOp.SELECT_AID -> common.copy(aid = aid, fallbackAid = fallbackAid)
         StepOp.GPO -> common.copy(fallbackData = fallbackData, terminal = terminal)
-        StepOp.GENERATE_AC -> common.copy(fallbackData = fallbackData, terminal = terminal, request = request)
+        StepOp.GENERATE_AC -> common.copy(fallbackData = fallbackData, terminal = terminal, request = request, cda = cda)
         StepOp.READ_RECORDS -> common.copy(fallbackAfl = fallbackAfl)
         StepOp.FIELD_OFF -> common.copy(onAfterMs = onAfterMs)
         StepOp.SELECT_PPSE -> common

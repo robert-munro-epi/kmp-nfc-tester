@@ -81,6 +81,16 @@ class ScenarioRunnerTest {
     }
 
     @Test
+    fun onlineOnlyVariantChangesOnlyTheGenerateAcTerminalType() = runTest {
+        // CDOL1 data: 9F35 is byte 29 (after the 5 byte command header). PDOL data: 9F35 is byte 17 of the GPO.
+        suspend fun hex(id: String, label: String) = run(id).apdus().last { it.label.startsWith(label) }.command.replace(" ", "").uppercase()
+        assertEquals("22", hex("happy-path", "GENERATE AC").substring(68, 70))
+        val gac = hex("happy-path-online-only", "GENERATE AC")
+        assertEquals("80AE8000" to "21", gac.take(8) to gac.substring(68, 70))
+        assertEquals("22", hex("happy-path-online-only", "GPO").substring(34, 36))
+    }
+
+    @Test
     fun everyBundledScenarioFinishesAgainstTheSimulatedWallet() = runTest {
         for (id in scenarios.keys) {
             val result = run(id, FakeTransport(SimulatedEpiWallet(SimulatedEpiWallet.Profile.CDCVM_REQUIRED.takeIf { id == "wallet-action-required" } ?: SimulatedEpiWallet.Profile.HAPPY)))

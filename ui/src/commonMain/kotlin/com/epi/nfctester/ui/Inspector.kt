@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,16 +60,16 @@ internal fun Inspector(entries: List<TraceEntry>, seq: Int, modifier: Modifier =
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row {
                 Text(inspection.event.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                onClose?.let { TextButton(onClick = it) { Text("Close") } }
+                onClose?.let { QuietButton("Close", onClick = it) }
             }
             Text("${inspection.commandName}  ·  SW ${swHex(inspection.event.sw)} ${inspection.sw.meaning}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 InspectorTab.entries.forEach { t -> FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(inspection.event.command)) }) { Text("Copy command") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(inspection.event.response + swHex(inspection.event.sw))) }) { Text("Copy response") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(rawJson(entries, seq))) }) { Text("Copy JSON") }
+                QuietButton("Copy command", onClick = { clipboard.setText(AnnotatedString(inspection.event.command)) })
+                QuietButton("Copy response", onClick = { clipboard.setText(AnnotatedString(inspection.event.response + swHex(inspection.event.sw))) })
+                QuietButton("Copy JSON", onClick = { clipboard.setText(AnnotatedString(rawJson(entries, seq))) })
             }
         }
         HorizontalDivider()

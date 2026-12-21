@@ -40,9 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -94,13 +92,13 @@ internal fun ReportsScreen(controller: TesterController) {
             title = { Text("Start a new report?") },
             text = { Text("The next saved run goes to a new report. ${controller.currentReport?.let { "The runs so far stay in $it." } ?: ""} The session details (tester, phone under test) stay.") },
             confirmButton = {
-                TextButton(onClick = {
+                MainButton("New report", onClick = {
                     confirmNew = false
                     listMessage = if (controller.newReport()) "New report started: it appears here when a run is saved." else "Save or close the run on screen first."
                     refresh++
-                }) { Text("New report") }
+                })
             },
-            dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("Cancel") } },
+            dismissButton = { QuietButton("Cancel", onClick = { confirmNew = false }) },
         )
     }
 
@@ -159,14 +157,14 @@ internal fun ReportsScreen(controller: TesterController) {
             HorizontalSplit("reports", 380.dp, start = { m -> list(m) }) { m ->
                 Box(m) {
                     if (current != null) {
-                        SessionView(controller, store, current, onBack = null, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { refresh++ }, listActions = listActions)
+                        SessionView(controller, store, current, onBack = null, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { selected = it; refresh++ }, listActions = listActions)
                     } else {
                         Text("Pick a session", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         } else if (current != null) {
-            SessionView(controller, store, current, onBack = { selected = null }, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { refresh++ })
+            SessionView(controller, store, current, onBack = { selected = null }, onDeleted = { selected = null; refresh++ }, onExported = { refresh++ }, onRenamed = { selected = it; refresh++ })
         } else {
             list(Modifier.fillMaxSize())
         }
@@ -203,7 +201,12 @@ private fun ReportTitle(session: SavedSession, enabled: Boolean, onRename: (Stri
             textStyle = MaterialTheme.typography.titleLarge,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { done(true) }),
-            trailingIcon = { TextButton(onClick = { done(true) }) { Text("Save") } },
+            trailingIcon = {
+                Row {
+                    BarIconButton("Save", BarIcons.Check, tint = OK_COLOR) { done(true) }
+                    BarIconButton("Cancel", BarIcons.Close) { done(false) }
+                }
+            },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { done(false); true }
                 else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(true); true }
@@ -241,7 +244,7 @@ private fun SessionView(
     onBack: (() -> Unit)?,
     onDeleted: () -> Unit,
     onExported: () -> Unit,
-    onRenamed: () -> Unit,
+    onRenamed: (String) -> Unit,
     listActions: List<BarAction> = emptyList(),
 ) {
     val file = session.file
@@ -254,17 +257,18 @@ private fun SessionView(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${session.name}?") },
-            text = { Text("Deletes the JSON and Markdown files.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; store.delete(session.name); onDeleted() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            text = { Text("Deletes the session folder: JSON, Markdown and snapshot images.") },
+            confirmButton = { DangerButton("Delete", onClick = { confirmDelete = false; store.delete(session.name); onDeleted() }) },
+            dismissButton = { QuietButton("Cancel", onClick = { confirmDelete = false }) },
         )
     }
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ReportTitle(session, enabled = file != null) { title ->
-                message = controller.renameReport(session.name, title)
-                onRenamed()
+                val (name, error) = controller.renameReport(session.name, title)
+                message = error
+                onRenamed(name)
             }
             file?.session?.importedFrom?.let {
                 Text("Imported from $it${if (file.session.appVersion == "NfcPaymentTesterApp") " (Python tester): steps, times, bytes and answers only" else ""}", style = MaterialTheme.typography.bodySmall)
@@ -288,8 +292,13 @@ private fun SessionView(
                     file?.let {
                         BarAction("Export masked") {
                             val masked = Masking.mask(file)
+                            val maskedName = session.name + "-masked"
                             message = runCatching {
-                                "Saved " + store.save(session.name + "-masked", SessionJson.encode(masked), MarkdownReport.build(masked)).substringAfterLast('/') +
+                                // The masked session has its own folder: its snapshot images go with it.
+                                masked.runs.flatMap { r -> r.snapshots.flatMap { listOfNotNull(it.testerImage, it.phoneImage, it.cameraImage) } }.forEach { path ->
+                                    store.readImage(session.name, path)?.let { store.saveImage(maskedName, path.substringAfterLast('/'), it) }
+                                }
+                                "Saved " + store.save(maskedName, SessionJson.encode(masked), MarkdownReport.build(masked)).substringAfterLast('/') +
                                     " and its JSON (PAN and track 2 masked)"
                             }.getOrElse { "Export failed: ${it.message}" }
                             onExported()
@@ -338,34 +347,35 @@ private fun SessionView(
                     editUnderTest = false
                     message = controller.editUnderTest(session.name, if (all) null else runIndex.coerceIn(0, file.runs.lastIndex), u)
                         ?: "Under test saved for ${if (all) "all runs" else "run $runLabel"}"
-                    onRenamed()
+                    onRenamed(session.name)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "Under test: ${underTest.text}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = if (underTest.missing) WARNING_COLOR else Color.Unspecified,
-                )
-                TextButton(onClick = { editUnderTest = true }) { Text(if (underTest.missing) "Set" else "Edit") }
-            }
+            UnderTestTags(underTest) { editUnderTest = true }
             Text(
                 "Status ${run.status.text}  ·  mode ${run.mode.label}  ·  expected ${MarkdownReport.expected(run)}  ·  observed ${MarkdownReport.observed(run)}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            run.phoneLog?.alerts?.forEach { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
             (run.problems + run.warnings).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = WARNING_COLOR) }
             if (run.testerNote.isNotBlank()) Text("Note: ${run.testerNote}", style = MaterialTheme.typography.bodySmall)
+            run.phoneLog?.summary?.takeIf { it.isNotEmpty() }?.let { Text("Phone log: ${it.joinToString("  ·  ")}", style = MaterialTheme.typography.bodySmall) }
         }
-        var showSnapshots by remember(session.name, runIndex) { mutableStateOf(false) }
-        if (run.snapshots.isNotEmpty()) {
+        // 0 communication, 1 snapshots, 2 phone log
+        var pane by remember(session.name, runIndex) { mutableStateOf(0) }
+        if (run.snapshots.isNotEmpty() || run.phoneLog != null) {
             Row(Modifier.padding(horizontal = 16.dp)) {
-                FilterChip(selected = !showSnapshots, onClick = { showSnapshots = false }, label = { Text("Communication") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = showSnapshots, onClick = { showSnapshots = true }, label = { Text("Snapshots (${run.snapshots.size})") })
+                FilterChip(selected = pane == 0, onClick = { pane = 0 }, label = { Text("Communication") })
+                if (run.snapshots.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = pane == 1, onClick = { pane = 1 }, label = { Text("Snapshots (${run.snapshots.size})") })
+                }
+                run.phoneLog?.let { log ->
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = pane == 2, onClick = { pane = 2 }, label = { Text("Phone log (${log.lines.size})") })
+                }
             }
         }
-        if (showSnapshots && run.snapshots.isNotEmpty()) {
+        if (pane == 1 && run.snapshots.isNotEmpty()) {
             val shown = remember(session.name, run) {
                 run.snapshots.map { s ->
                     fun read(path: String?) = path?.let { runCatching { store.readImage(session.name, it) }.getOrNull() }
@@ -373,6 +383,8 @@ private fun SessionView(
                 }
             }
             SnapshotList(shown, modifier = Modifier.weight(1f))
+        } else if (pane == 2 && run.phoneLog != null) {
+            PhoneLogView(run.phoneLog, modifier = Modifier.weight(1f))
         } else {
             TraceView(run.events, Modifier.weight(1f).fillMaxWidth(), emptyText = "This run has no events.")
         }

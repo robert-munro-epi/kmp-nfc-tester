@@ -1,0 +1,28 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "terminal-ppse-no-fci",
+  "number": 11,
+  "title": "Terminal Error, SELECT PPSE, no FCI asked (P2 0C)",
+  "summary": "SELECT PPSE with the right name but P2 = 0C (no response data), then nothing.",
+  "notes": "Wallet source (epi-mobile, 2026-12-17): the app shows 'Terminal error' for incident SELECT_PPSE_ERROR or PROCESSING_ERROR. The SDK names the incident after the last command it got (toIncidentReason(lastCommandApduType, ...)). Scenario 25 never reached the wallet: a cut-short PPSE name is not routed to the app, the phone OS answers 6A82. This one keeps the PPSE name so the phone routes it to the wallet. Expect SELECT_PPSE_ERROR. Seen 2026-12-17 (report 20261217-172407): both phones answer 6A86 and show 'Terminal error'. Android log: 'fail ppseIsValid', incident Select PPSE error, HceTransactionIncident type=Terminal, scanState TerminalIssue.",
+  "status": "confirmed",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "terminal_error"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "apdu",
+          "label": "SELECT PPSE, P2 0C",
+          "hex": "00A4040C0E325041592E5359532E444446303100"
+        }
+      ]
+    }
+  ]
+}

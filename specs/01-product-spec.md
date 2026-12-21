@@ -59,19 +59,21 @@ Both share the EMV engine, scenario runner, trace model and the Compose Multipla
 
 ### 7.1 Outcomes the tester can report
 
-| id | Label |
-| --- | --- |
-| `success` | Payment completed (happy path) |
-| `timeout` | Timeout screen shown |
-| `generic_error` | "Something went wrong" (iPhone: NFC sheet dismissed with red exclamation mark) |
-| `card_error` | "Card error" (iPhone: NFC sheet dismissed with red exclamation mark) |
-| `action_required` | "Wallet action required", asked to unlock again, then "Hold near reader" (iPhone: NFC sheet dismissed with red exclamation mark, Face ID or passcode) |
-| `nothing` | Nothing changed, still on "Hold near reader" |
-| `other` | Something else (a note is then mandatory) |
+| id | Label (as shown) | What the app shows |
+| --- | --- | --- |
+| `success` | Payment completed | Payment completed (happy path) |
+| `timeout` | Timeout | Timeout screen |
+| `generic_error` | Something went wrong | "Something went wrong" (iPhone: NFC sheet dismissed with red exclamation mark) |
+| `card_error` | Card error | "Card error" (iPhone: NFC sheet dismissed with red exclamation mark) |
+| `terminal_error` | Terminal error | "Terminal error" (added 2026-12-17) |
+| `declined` | Declined | "Declined" (added 2026-12-17: seen on Android in 03 Invalid response) |
+| `action_required` | Wallet action required | "Wallet action required", asked to unlock again, then "Hold near reader" (iPhone: NFC sheet dismissed with red exclamation mark, Face ID or passcode) |
+| `nothing` | Nothing changed | Still on "Hold near reader" |
+| `other` | Something else (describe it) | A note is then mandatory |
 
 The list is data (`outcomes.json`, see 05-scenario-format.md), not code, so new outcomes can be added without a release.
 
-The wallet runs on iPhone and Android and every scenario expects the same outcome on both. Labels describe what both show; details that only apply to one phone OS go in brackets, for example "(iPhone: ...)". The phone OS is part of the session details and shows in the report.
+The wallet runs on iPhone and Android and every scenario expects the same outcome on both. Labels are short (since 2026-12-17) and name what both show; what each phone OS shows is described in the table above, not in the label. Reports with the older long labels still import (matched on the leading words). The phone OS is part of the session details and shows in the report.
 
 ### 7.2 Verdict rules
 

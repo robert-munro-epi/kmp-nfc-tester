@@ -29,9 +29,9 @@ object Commands {
     fun readRecord(sfi: Int, record: Int): ByteArray =
         byteArrayOf(0x00, 0xB2.toByte(), record.toByte(), ((sfi shl 3) or 0x04).toByte(), 0x00)
 
-    /** GENERATE AC (B3 6.5.5). ARQC by default, as the Python tool. */
-    fun generateAc(cdolData: ByteArray, type: CryptogramType = CryptogramType.ARQC): ByteArray =
-        withData(byteArrayOf(0x80.toByte(), 0xAE.toByte(), type.bits.toByte(), 0x00), cdolData)
+    /** GENERATE AC (B3 6.5.5). ARQC by default, as the Python tool. [cda] sets P1 bit 5 (CDA signature requested). */
+    fun generateAc(cdolData: ByteArray, type: CryptogramType = CryptogramType.ARQC, cda: Boolean = false): ByteArray =
+        withData(byteArrayOf(0x80.toByte(), 0xAE.toByte(), (type.bits or if (cda) 0x10 else 0).toByte(), 0x00), cdolData)
 
     /** GET DATA for a 2 byte tag (B3 6.5.7). */
     fun getData(tag: Int): ByteArray =

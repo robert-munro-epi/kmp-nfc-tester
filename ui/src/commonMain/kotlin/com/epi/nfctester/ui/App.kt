@@ -16,7 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -42,11 +41,13 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
@@ -56,14 +57,13 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +75,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -106,7 +105,7 @@ fun NfcTesterApp(platform: PlatformInfo) {
         controller.captureApp = { runCatching { layer.toImageBitmap().encodePng() }.getOrNull() }
         onDispose { controller.captureApp = null }
     }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+    WeroTheme {
         Surface(Modifier.fillMaxSize().drawWithContent {
             layer.record { this@drawWithContent.drawContent() }
             drawLayer(layer)
@@ -121,6 +120,7 @@ private enum class Section(val label: String, val short: String, val glyph: Stri
     CHECK("Hardware check", "Check", "\u2713"),
     CONSOLE("Console", "Console", ">_"),
     REPORTS("Reports", "Reports", "\u2630"),
+    GLOSSARY("Glossary", "Terms", "Aa"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,11 +128,13 @@ private enum class Section(val label: String, val short: String, val glyph: Stri
 private fun MainScreen(controller: TesterController) {
     val platform = controller.platform
     var section by rememberSaveable { mutableStateOf(Section.SCENARIOS) }
+    var readerOpen by remember { mutableStateOf(false) }
     var sessionOpen by remember { mutableStateOf(false) }
     var scenario by rememberSaveable { mutableStateOf<String?>(null) }
     val entries = controller.catalog
 
-    if (sessionOpen) SessionDialog(controller) { sessionOpen = false }
+    if (readerOpen) ReaderDialog(controller) { readerOpen = false }
+    if (sessionOpen) SessionDetailsDialog(controller) { sessionOpen = false }
     val saveable = rememberSaveableStateHolder()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -161,8 +163,17 @@ private fun MainScreen(controller: TesterController) {
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
                                     if (!compact) {
-                                        Section.entries.forEach { s ->
-                                            FilterChip(selected = s == section, onClick = { section = s }, label = { Text(s.label) })
+                                        // Same tabs as inside screens (run, compare); one line each.
+                                        PrimaryScrollableTabRow(
+                                            selectedTabIndex = section.ordinal,
+                                            edgePadding = 0.dp,
+                                            containerColor = Color.Transparent,
+                                            divider = {},
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        ) {
+                                            Section.entries.forEach { s ->
+                                                Tab(selected = s == section, onClick = { section = s }, text = { Text(s.label, maxLines = 1, softWrap = false) })
+                                            }
                                         }
                                     }
                                 }
@@ -172,9 +183,9 @@ private fun MainScreen(controller: TesterController) {
                             windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
                         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DeviceChip(controller) { sessionOpen = true }
-                                UnderTestChip(controller) { sessionOpen = true }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                DeviceChip(controller) { readerOpen = true }
+                                UnderTestChip(controller, short = compact) { sessionOpen = true }
                             }
                         }
                     }
@@ -188,7 +199,7 @@ private fun MainScreen(controller: TesterController) {
                                 selected = s == section,
                                 onClick = { section = s },
                                 icon = { Text(s.glyph, fontWeight = FontWeight.Bold) },
-                                label = { Text(s.short) },
+                                label = { Text(s.short, maxLines = 1, softWrap = false) },
                             )
                         }
                     }
@@ -208,6 +219,7 @@ private fun MainScreen(controller: TesterController) {
                             Section.CHECK -> HardwareCheckScreen(controller)
                             Section.CONSOLE -> ConsoleScreen(controller)
                             Section.REPORTS -> ReportsScreen(controller)
+                            Section.GLOSSARY -> GlossaryScreen()
                         }
                     }
                 }
@@ -224,15 +236,20 @@ private fun MainScreen(controller: TesterController) {
 @Composable
 private fun BarActions(actions: List<BarAction>, compact: Boolean) {
     if (actions.isEmpty()) return
+    // Phones: a leading group (before the first action that starts a group) goes to the overflow menu, below a divider.
+    val leading = if (compact && actions.any { it.groupStart }) actions.takeWhile { !it.groupStart } else emptyList()
+    val main = actions - leading.toSet()
     val shown = if (compact) {
-        val icons = actions.filter { it.icon != null }.sortedBy { if (it.primary) 0 else 1 }
-        val fit = (if (icons.size == actions.size && icons.size <= PHONE_SLOTS) icons else icons.take(PHONE_SLOTS - 1)).toSet()
-        actions.filter { it in fit }
+        val icons = main.filter { it.icon != null }.sortedBy { if (it.primary) 0 else 1 }
+        val fit = (if (icons.size == main.size && leading.isEmpty() && icons.size <= PHONE_SLOTS) icons else icons.take(PHONE_SLOTS - 1)).toSet()
+        main.filter { it in fit }
     } else {
         actions
     }
-    val overflow = actions - shown.toSet()
-    shown.forEach { a ->
+    val rest = main - shown.toSet()
+    val overflow = rest + leading
+    shown.forEachIndexed { i, a ->
+        if (a.groupStart && i > 0 && !compact) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
         if (a.icon != null && a.menu.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BarIconButton(a.label, a.icon, a.enabled, tint = if (a.primary && a.enabled) MaterialTheme.colorScheme.primary else null, onClick = a.onClick)
@@ -244,10 +261,12 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) { BarMenuItems(a.menu) { open = false } }
                 }
             }
+        } else if (a.icon != null && a.primary && !compact) {
+            MainButton(a.label, onClick = a.onClick, enabled = a.enabled, icon = a.icon)
         } else if (a.icon != null) {
             BarIconButton(a.label, a.icon, a.enabled, tint = if (a.primary && a.enabled) MaterialTheme.colorScheme.primary else null, onClick = a.onClick)
         } else {
-            TextButton(onClick = a.onClick, enabled = a.enabled) { Text(a.label, maxLines = 1) }
+            QuietButton(a.label, onClick = a.onClick, enabled = a.enabled)
         }
     }
     if (overflow.isNotEmpty()) {
@@ -255,7 +274,8 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
         Box {
             BarIconButton("More", BarIcons.More) { open = true }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                overflow.forEach { a ->
+                overflow.forEachIndexed { i, a ->
+                    if (i > 0 && a === leading.firstOrNull()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     DropdownMenuItem(
                         text = { Text(a.label) },
                         leadingIcon = a.icon?.let { { Icon(it, contentDescription = null) } },
@@ -271,7 +291,17 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
 
 @Composable
 private fun BarMenuItems(items: List<BarMenuItem>, close: () -> Unit) {
-    items.forEach { item ->
+    items.forEachIndexed { i, item ->
+        if (item.header) {
+            if (i > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text(
+                item.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            return@forEachIndexed
+        }
         DropdownMenuItem(
             text = { Text(item.label) },
             leadingIcon = item.checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null) } },
@@ -288,7 +318,7 @@ private const val PHONE_SLOTS = 4
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BarIconButton(label: String, icon: ImageVector, enabled: Boolean = true, tint: Color? = null, onClick: () -> Unit) {
+internal fun BarIconButton(label: String, icon: ImageVector, enabled: Boolean = true, tint: Color? = null, onClick: () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
@@ -310,7 +340,7 @@ private fun ScenarioScreen(controller: TesterController, entries: List<CatalogEn
             onDismissRequest = { importError = null },
             title = { Text("Cannot import") },
             text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
+            confirmButton = { MainButton("OK", onClick = { importError = null }) },
         )
     }
     val listActions = listOfNotNull(
@@ -430,17 +460,26 @@ private fun ValidationBadge(entry: CatalogEntry.Valid) {
 internal val OK_COLOR = Color(0xFF2E7D32)
 internal val WARNING_COLOR = Color(0xFFB26A00)
 
+private fun editActions(controller: TesterController, entry: CatalogEntry.Valid) = if (entry.editable) {
+    listOf(
+        BarAction("Edit scenario", icon = BarIcons.Edit) { controller.editScenario(entry) },
+        BarAction("Duplicate scenario", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) },
+    )
+} else {
+    listOf(BarAction("Duplicate to edit", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) })
+}
+
 @Composable
 private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBack: (() -> Unit)?, onNext: (() -> Unit)?, listActions: List<BarAction> = emptyList()) {
     val run = controller.active
     if (entry is CatalogEntry.Valid && run != null && run.scenario.id == entry.scenario.id) {
-        RunPanel(controller, run, onBack, onNext)
+        RunPanel(controller, run, onBack, onNext, scenarioActions = editActions(controller, entry) + listActions)
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (entry) {
             is CatalogEntry.Broken -> {
-                TopBarContent(onBack = onBack, actions = listOfNotNull(onNext?.let { nextAction(onClick = it) }) + listActions)
+                TopBarContent(onBack = onBack, actions = listActions + listOfNotNull(onNext?.let { nextAction(onClick = it).startingGroup() }))
                 Text(entry.fileName, style = MaterialTheme.typography.headlineSmall)
                 Text(entry.error, color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace)
             }
@@ -460,12 +499,28 @@ private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Val
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val edit = if (entry.editable) {
-        BarAction("Edit scenario", icon = BarIcons.Edit) { controller.editScenario(entry) }
-    } else {
-        BarAction("Duplicate to edit", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) }
+    val edit = editActions(controller, entry)
+    var confirmDelete by remember(entry.fileName) { mutableStateOf(false) }
+    var deleteError by remember(entry.fileName) { mutableStateOf<String?>(null) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${entry.fileName}?") },
+            text = { Text("The scenario file is removed from ${controller.platform.scenarios?.location}. Saved reports keep their copy.") },
+            confirmButton = { DangerButton("Delete", onClick = { confirmDelete = false; deleteError = controller.deleteScenario(entry) }) },
+            dismissButton = { QuietButton("Cancel", onClick = { confirmDelete = false }) },
+        )
     }
-    StartPanel(controller, entry, onBack, onNext, extra = listOf(edit) + listActions)
+    deleteError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { deleteError = null },
+            title = { Text("Cannot delete") },
+            text = { Text(msg) },
+            confirmButton = { MainButton("OK", onClick = { deleteError = null }) },
+        )
+    }
+    val delete = if (entry.editable) BarAction("Delete scenario", icon = BarIcons.Delete) { confirmDelete = true } else null
+    StartPanel(controller, entry, onBack, onNext, before = edit + listActions + listOfNotNull(delete))
     ScenarioSections(controller, s, entry)
 }
 

@@ -1,0 +1,59 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "happy-path-online-only",
+  "number": 10,
+  "title": "Happy path, online-only terminal",
+  "summary": "Happy path with Terminal Type 9F35 = 21 (attended, online only) in place of 22 (attended, offline with online capability). Experiment for the iPhone 6985 on GENERATE AC (2026-12-17 comparison, 08-roadmap section 5.1); expect success if this is what iOS needs.",
+  "notes": "tested working with android and ios INT, rob",
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "success"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "select_aid",
+          "expect": {
+            "sw": "9000"
+          },
+          "fallback_aid": "A0000000426010"
+        },
+        {
+          "op": "gpo",
+          "expect": {
+            "sw": "9000"
+          },
+          "fallback_data": "00000000100009780250220054657374205465726D696E616C00000000000000"
+        },
+        {
+          "op": "read_records",
+          "expect": {
+            "sw": "9000"
+          },
+          "fallback_afl": "1001010018020400"
+        },
+        {
+          "op": "generate_ac",
+          "expect": {
+            "sw": "9000"
+          },
+          "fallback_data": "000000001000000000000000025000000000000978261120001A2B3C4D2200000010502954657374205465726D696E616C00000000000000",
+          "terminal": {
+            "terminal_type": "21"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import com.epi.nfctester.transport.android.ActivityReaderModeHost
 import com.epi.nfctester.transport.android.ReaderModeTransport
 import com.epi.nfctester.ui.NfcTesterApp
 import com.epi.nfctester.ui.PlatformInfo
+import com.russhwolf.settings.SharedPreferencesSettings
 import com.epi.nfctester.ui.ProtocolCameraLink
 import com.epi.nfctester.ui.TransportOption
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
             scenarios = AndroidScenarioStore(this, ::pickDocument),
             appVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
             share = ::shareText,
+            settings = SharedPreferencesSettings(getSharedPreferences("nfc-tester", MODE_PRIVATE)),
             // A camera phone on the same Wi-Fi; there is no adb on the phone.
             camera = ProtocolCameraLink(),
             keepScreenOn = { on ->

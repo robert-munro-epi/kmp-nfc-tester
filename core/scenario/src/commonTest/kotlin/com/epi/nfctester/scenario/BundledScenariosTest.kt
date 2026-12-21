@@ -16,8 +16,8 @@ class BundledScenariosTest {
     }
 
     @Test
-    fun allNineLoadAndValidateWithoutFindings() {
-        assertEquals((0..8).toList(), scenarios.map { it.number }.sorted())
+    fun allLoadAndValidateWithoutFindings() {
+        assertEquals((0..8).toList() + listOf(10, 11), scenarios.map { it.number }.sorted())
         scenarios.forEach { s ->
             assertEquals(emptyList(), ScenarioValidator.validate(s, outcomes, scenarios), s.id)
         }

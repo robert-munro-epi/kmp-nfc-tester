@@ -128,6 +128,8 @@ data class Step(
     val fallbackAfl: String? = null,
     val terminal: TerminalConfig? = null,
     val request: CryptogramType? = null,
+    /** generate_ac: ask for Combined Data Authentication (P1 bit 10, e.g. ARQC 80 becomes 90). */
+    val cda: Boolean? = null,
     val onAfterMs: IntOrParam? = null,
     val intervalMs: Int? = null,
     val timeoutS: Int? = null,

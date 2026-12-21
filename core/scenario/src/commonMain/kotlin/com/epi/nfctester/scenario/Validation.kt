@@ -176,6 +176,7 @@ object ScenarioValidator {
                 put("fallback_afl", step.fallbackAfl)
                 put("terminal", step.terminal)
                 put("request", step.request)
+                put("cda", step.cda)
                 put("on_after_ms", step.onAfterMs)
                 put("interval_ms", step.intervalMs)
                 put("timeout_s", step.timeoutS)
@@ -220,7 +221,7 @@ object ScenarioValidator {
         StepOp.SELECT_AID to setOf("aid", "fallback_aid"),
         StepOp.GPO to setOf("fallback_data", "terminal"),
         StepOp.READ_RECORDS to setOf("fallback_afl"),
-        StepOp.GENERATE_AC to setOf("request", "fallback_data", "terminal"),
+        StepOp.GENERATE_AC to setOf("request", "cda", "fallback_data", "terminal"),
         StepOp.FIELD_OFF to setOf("on_after_ms"),
         StepOp.SEND_UNTIL_LIFT to setOf("hex", "interval_ms", "timeout_s"),
     )

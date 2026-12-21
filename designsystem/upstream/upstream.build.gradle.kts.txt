@@ -1,0 +1,82 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
+}
+
+group = "com.agenticds"
+version = "0.1.0-SNAPSHOT"
+
+kotlin {
+    android {
+        namespace = "com.agenticds.designsystem"
+        compileSdk = 36
+        minSdk = 26
+        androidResources.enable = true
+        withHostTest {}
+
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    iosArm64()
+    iosSimulatorArm64()
+
+    js {
+        browser()
+    }
+
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(libs.compose.runtime)
+                api(libs.compose.ui)
+                api(libs.compose.foundation)
+                api(libs.compose.material3)
+                api(libs.compose.resources)
+            }
+        }
+
+        named("androidMain").dependencies {
+            implementation(libs.compose.ui.tooling.preview)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+    }
+
+    val xcFramework = XCFramework("AgenticDesignSystem")
+    targets
+        .withType<KotlinNativeTarget>()
+        .matching { it.konanTarget.family.isAppleFamily }
+        .configureEach {
+            binaries.framework {
+                baseName = "AgenticDesignSystem"
+                isStatic = true
+                xcFramework.add(this)
+            }
+        }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.agenticds.designsystem.generated.resources"
+    generateResClass = always
+}
+
+dependencies {
+    androidRuntimeClasspath(libs.compose.ui.tooling)
+}

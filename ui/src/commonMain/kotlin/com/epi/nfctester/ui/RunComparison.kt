@@ -115,6 +115,7 @@ class RunComparison(
                 add(FieldDiff("Modified by hand", if (ra.modified) "yes" else "no", if (rb.modified) "yes" else "no"))
                 add(FieldDiff("Started", ra.startedAt.take(19).replace('T', ' '), rb.startedAt.take(19).replace('T', ' ')))
                 add(FieldDiff("Duration", duration(ra), duration(rb)))
+                if (ra.phoneLog != null || rb.phoneLog != null) add(FieldDiff("Phone log", logText(ra), logText(rb)))
                 val sa = a.session
                 val sb = b.session
                 val ua = ra.underTestOr(sa)
@@ -135,6 +136,8 @@ class RunComparison(
         }
 
         private fun scenarioText(r: Run) = "${r.scenario.number.toString().padStart(2, '0')} ${r.scenario.title}${if (r.scenario.draft) " (draft)" else ""}"
+
+        private fun logText(r: Run): String = r.phoneLog?.let { log -> (log.summary + log.problems).joinToString("; ").ifEmpty { "${log.lines.size} lines" } } ?: "-"
 
         private fun duration(r: Run): String {
             val end = r.finishedAt ?: return "-"

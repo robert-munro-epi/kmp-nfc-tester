@@ -1,0 +1,3 @@
+source: /Users/robert.munro/repos/Prototype-AgenticDesignSystem/kmp/design-system
+version: f8d9886d (committed)
+copied: 2026-12-16T20:05:02Z

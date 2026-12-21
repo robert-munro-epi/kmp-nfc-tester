@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group>
+        <group>
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M2 2h20v20H2z"/>
+            <path
+                android:fillColor="#FFF93939"
+                android:pathData="M12.27 17.49h-0.54l0.13-2.2c0-0.11-0.06-0.14-0.27-0.13l-2.2 0.27s0.41-0.55 0.41-0.82c0-0.28-2.47-2.06-2.47-2.06s0.55-0.14 0.69-0.28c0.14-0.13-0.55-1.64-0.55-1.64s1.4 0.55 1.51 0.4c0.12-0.13 0.27-0.68 0.27-0.68s1.1 1.24 1.38 1.24c0.27 0-0.55-3.02-0.55-3.02s0.68 0.55 0.96 0.55C11.3 9.12 12 7.33 12 7.33s0.69 1.79 0.82 1.79c0.14 0 1.1-0.55 1.1-0.55s-0.68 2.88-0.55 3.02c0.14 0.14 1.38-1.24 1.38-1.24s0.13 0.55 0.27 0.69c0.14 0.14 1.5-0.41 1.5-0.41s-0.68 1.5-0.54 1.64c0.14 0.14 0.69 0.28 0.69 0.28s-2.47 1.78-2.47 2.06c0 0.27 0.27 0.82 0.27 0.82l-2.06-0.27c-0.16-0.05-0.22-0.01-0.27 0.13l0.13 2.2Z"/>
+            <path
+                android:fillColor="#FFF93939"
+                android:pathData="M19.33 2H26v20h-6.67V2Z"/>
+            <path
+                android:fillColor="#FFF93939"
+                android:pathData="M-2 2h6.67v20H-2V2Z"/>
+        </group>
+    </group>
+</vector>

@@ -17,15 +17,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * macOS PC/SC transport (03-transport.md section 3). Every PC/SC call runs on one thread ([dispatcher]),
- * because PC/SC handles must not be shared across threads.
+ * macOS PC/SC transport (03-transport.md section 3). The transport logic runs on one thread ([dispatcher]); each
+ * PC/SC call runs on one call thread with a [callTimeout], because PC/SC handles must not be shared across threads and
+ * a call can block for ever when the macOS smart card service (ctkpcscd) crashes. A call that times out abandons its
+ * thread, resets the PC/SC context and throws [ReaderMissing], so the run ends instead of hanging.
  */
 class PcscTransport(
     private val api: PcscApi = SmartcardIoApi(),
@@ -34,7 +40,9 @@ class PcscTransport(
     private val dispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "pcsc").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val poll: Duration = 200.milliseconds,
+    private val callTimeout: Duration = 10.seconds,
 ) : NfcTransport {
+    private var calls: ExecutorService = callThread()
     private val _info = MutableStateFlow(DeviceInfo())
     override val info: StateFlow<DeviceInfo> = _info.asStateFlow()
 
@@ -64,8 +72,31 @@ class PcscTransport(
         _info.value
     }
 
+    private fun callThread() = Executors.newSingleThreadExecutor { Thread(it, "pcsc-call").apply { isDaemon = true } }
+
+    /** Runs one PC/SC call on the call thread; see the class comment. */
+    private fun <T> call(block: () -> T): T {
+        val future = calls.submit<T>(block)
+        try {
+            return future.get(callTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } catch (_: TimeoutException) {
+            calls.shutdownNow()
+            calls = callThread()
+            reader = null
+            lastCard = null
+            _info.value = _info.value.copy(connected = false)
+            calls.execute { runCatching { api.reset() } }
+            throw ReaderMissing(
+                "The reader stopped responding for ${callTimeout.inWholeSeconds} s (the macOS smart card service may have crashed). " +
+                    "Unplug the reader, plug it back in, then reconnect.",
+            )
+        }
+    }
+
     private fun names(): List<String> = try {
-        api.readerNames()
+        call { api.readerNames() }
     } catch (e: PcscUnavailable) {
         throw ReaderMissing("The smart card service is not available (${e.message}).")
     }
@@ -107,7 +138,7 @@ class PcscTransport(
 
     override suspend fun selfTest(): SelfTestResult = withContext(dispatcher) {
         val name = ensureReader()
-        val card = api.connect(name) ?: return@withContext SelfTestResult(false, "Place any NFC card on the reader, then run the self test again.")
+        val card = call { api.connect(name) } ?: return@withContext SelfTestResult(false, "Place any NFC card on the reader, then run the self test again.")
         lastCard = card
         readFirmware(card)
         val atr = card.atr.hex()
@@ -130,8 +161,8 @@ class PcscTransport(
         var lastTick: Long? = null
         var lastListed = timeSource.markNow()
         while (true) {
-            api.connect(name)?.let { card ->
-                if (lastCard !== card) lastCard?.disconnect()
+            call { api.connect(name) }?.let { card ->
+                if (lastCard !== card) lastCard?.let { old -> call { old.disconnect() } }
                 lastCard = card
                 readFirmware(card)
                 return@withContext Session(name, card)
@@ -154,7 +185,7 @@ class PcscTransport(
     }
 
     override suspend fun isCardPresent(): Boolean? = withContext(dispatcher) {
-        reader?.let { api.isCardPresent(it) }
+        reader?.let { call { api.isCardPresent(it) } }
     }
 
     override suspend fun awaitRemoval(timeout: Duration, onTick: (Duration) -> Boolean): RemovalResult = withContext(dispatcher) {
@@ -162,7 +193,7 @@ class PcscTransport(
         val start = timeSource.markNow()
         var lastTick: Long? = null
         while (true) {
-            when (api.isCardPresent(name)) {
+            when (call { api.isCardPresent(name) }) {
                 null -> return@withContext RemovalResult.UNKNOWN
                 false -> return@withContext RemovalResult.GONE
                 true -> Unit
@@ -252,26 +283,27 @@ class PcscTransport(
 
     private fun send(card: PcscCard, apdu: ByteArray): ByteArray {
         val raw = try {
-            card.transmit(apdu)
+            call { card.transmit(apdu) }
         } catch (e: PcscCardGone) {
             throw LinkLost(e.message ?: "Link lost", e)
         }
         // The ACR122U can answer with no bytes at all when the phone leaves during a command.
         if (raw.size < 2) {
-            card.disconnect(reset = true)
+            call { card.disconnect(reset = true) }
             throw LinkLost("Empty response from the reader (the phone left during the command)")
         }
         return raw
     }
 
     private fun control(card: PcscCard, command: ByteArray): ByteArray = try {
-        card.control(scardCtlCode(3500), command)
+        call { card.control(scardCtlCode(3500), command) }
     } catch (e: PcscCardGone) {
         throw FieldControlRefused("the driver refused the escape command (${e.message})")
     }
 
     override fun close() {
-        lastCard?.disconnect()
+        // Not on the caller's (UI) thread: a dead smart card service blocks the disconnect.
+        lastCard?.let { card -> calls.execute { card.disconnect() } }
         lastCard = null
         _info.value = _info.value.copy(connected = false)
     }
@@ -286,9 +318,9 @@ class PcscTransport(
         }
 
         override suspend fun reconnect(): CardSession? = withContext(dispatcher) {
-            card.disconnect(reset = true)
-            if (lastCard !== card) lastCard?.disconnect()
-            api.connect(name)?.let { fresh ->
+            call { card.disconnect(reset = true) }
+            if (lastCard !== card) lastCard?.let { old -> call { old.disconnect() } }
+            call { api.connect(name) }?.let { fresh ->
                 lastCard = fresh
                 Session(name, fresh)
             }

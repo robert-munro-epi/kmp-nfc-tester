@@ -52,6 +52,7 @@ object MarkdownReport {
 
     private fun details(run: Run, tz: TimeZone): List<String> {
         val out = mutableListOf("Result: ${run.verdict.text}", "")
+        run.phoneLog?.alerts?.forEach { out += "> **Wallet problem:** $it"; out += "" }
         (run.finishedAt ?: run.startedAt).let { at -> local(at, tz)?.let { out += "- Time: ${hm(it)}:${two(it.second)}" } }
         run.underTest?.let { out += "- Under test: ${it.text}" }
         out += "- Mode: ${run.mode.name.lowercase()}"
@@ -96,7 +97,23 @@ object MarkdownReport {
                 s.problems.forEach { out += "  - $it" }
             }
         }
+        run.phoneLog?.let { log -> out += phoneLog(log) }
         out += ""
+        return out
+    }
+
+    private fun phoneLog(log: PhoneLog): List<String> {
+        val out = mutableListOf("", "Phone log (${log.device}, ${log.source}):")
+        log.summary.forEach { out += "- $it" }
+        log.problems.forEach { out += "- $it" }
+        if (log.lines.isNotEmpty()) {
+            out += listOf("", "```")
+            log.lines.forEach { l -> out += "${secs(l.t).padStart(8)}  ${l.level.ifEmpty { "-" }} ${l.tag}: ${l.text}" }
+            if (log.dropped > 0) out += "... ${log.dropped} more lines not kept"
+            out += "```"
+        } else if (log.problems.isEmpty()) {
+            out += "- No wallet or NFC lines in the log during the run"
+        }
         return out
     }
 

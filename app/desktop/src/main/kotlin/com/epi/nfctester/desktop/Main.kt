@@ -7,6 +7,8 @@ import androidx.compose.ui.window.rememberWindowState
 import com.epi.nfctester.transport.pcsc.PcscTransport
 import com.epi.nfctester.ui.NfcTesterApp
 import com.epi.nfctester.ui.PlatformInfo
+import com.russhwolf.settings.PreferencesSettings
+import java.util.prefs.Preferences
 import com.epi.nfctester.ui.ProtocolCameraLink
 import com.epi.nfctester.ui.TransportOption
 import java.io.File
@@ -23,11 +25,14 @@ fun main() {
         reports = FileReportStore(Workspace.reportsDir()),
         scenarios = FileScenarioStore(Workspace.scenariosDir()),
         phoneScreen = AdbPhoneScreen(),
+        phoneFinder = UsbPhoneFinder(),
+        phoneLogs = DesktopPhoneLogs(),
         camera = UsbCameraPhones().let { usb -> ProtocolCameraLink({ usb.endpoints() }, { usb.hint() }) },
         appVersion = APP_VERSION,
+        settings = PreferencesSettings(Preferences.userRoot().node("com/epi/nfctester")),
     )
     application {
-        Window(onCloseRequest = ::exitApplication, title = "NFC Payment Tester", state = rememberWindowState(width = 1280.dp, height = 860.dp)) {
+        Window(onCloseRequest = ::exitApplication, title = "NFC Payment Tester", state = rememberWindowState(width = 1600.dp, height = 960.dp)) {
             NfcTesterApp(platform)
         }
     }

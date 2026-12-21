@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,7 +22,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,16 +49,27 @@ internal fun snapshotAction(controller: TesterController, run: ActiveRun?, openD
     fun set(choice: SnapshotChoice) { controller.snapshotChoice = choice }
     val menu = buildList {
         if (run != null) add(BarMenuItem("Snapshot with a note...", onClick = openDialog))
-        add(BarMenuItem("Keep: run state", c.state) { set(c.copy(state = !c.state)) })
-        add(BarMenuItem("Keep: tester app screen", c.testerApp) { set(c.copy(testerApp = !c.testerApp)) })
-        if (p.phoneScreen != null) add(BarMenuItem("Keep: phone screenshot (${p.phoneScreen.label})", c.phone) { set(c.copy(phone = !c.phone)) })
-        if (p.camera != null) add(BarMenuItem("Keep: camera phone photo", c.camera) { set(c.copy(camera = !c.camera)) })
+        add(BarMenuItem.header("Record data"))
+        add(BarMenuItem("Run state", c.state) { set(c.copy(state = !c.state)) })
+        add(BarMenuItem("Tester app screen", c.testerApp) { set(c.copy(testerApp = !c.testerApp)) })
+        if (p.phoneScreen != null) add(BarMenuItem("Phone screenshot (${p.phoneScreen.label})", c.phone) { set(c.copy(phone = !c.phone)) })
+        if (p.camera != null) add(BarMenuItem("Camera phone photo", c.camera) { set(c.copy(camera = !c.camera)) })
+        if (p.phoneLogs != null) add(BarMenuItem("Phone log (wallet app lines)", controller.phoneLog) { controller.phoneLog = !controller.phoneLog })
+        add(BarMenuItem.header("Record events"))
         if (p.camera != null) add(BarMenuItem("Taps on the camera phone screen", controller.cameraTaps) { controller.cameraTaps = !controller.cameraTaps })
         add(BarMenuItem("At each step", controller.snapshotEachStep) { controller.snapshotEachStep = !controller.snapshotEachStep })
         add(BarMenuItem("When the run ends", controller.snapshotAtEnd) { controller.snapshotAtEnd = !controller.snapshotAtEnd })
+        add(BarMenuItem("After the lift (${controller.snapshotsAfterLift.takeIf { it > 0 } ?: 2})", controller.snapshotsAfterLift > 0) {
+            controller.snapshotsAfterLift = if (controller.snapshotsAfterLift > 0) 0 else 2
+        })
+        add(BarMenuItem.header("Settings"))
         add(BarMenuItem("Phones and cameras...", onClick = openDialog))
     }
-    val auto = listOfNotNull("each step".takeIf { controller.snapshotEachStep }, "end".takeIf { controller.snapshotAtEnd })
+    val auto = listOfNotNull(
+        "each step".takeIf { controller.snapshotEachStep },
+        "lift".takeIf { controller.snapshotsAfterLift > 0 },
+        "end".takeIf { controller.snapshotAtEnd },
+    )
     val label = when {
         run == null -> "Snapshot settings"
         run.snapshotting > 0 && !run.stepBusy -> "Taking snapshot"
@@ -89,7 +98,7 @@ internal fun SnapshotDialog(controller: TesterController, run: ActiveRun?, onDis
     var devicesError by remember { mutableStateOf<String?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var looking by remember { mutableStateOf(0) }
-    var address by remember { mutableStateOf(link?.address ?: "") }
+    var address by remember { mutableStateOf(controller.cameraAddress) }
     LaunchedEffect(screen, choice.phone, looking) {
         if (screen != null && choice.phone) {
             devicesError = null
@@ -113,7 +122,7 @@ internal fun SnapshotDialog(controller: TesterController, run: ActiveRun?, onDis
     }
     fun keep() {
         controller.snapshotChoice = choice
-        link?.address = address.trim()
+        controller.cameraAddress = address.trim()
     }
     AlertDialog(
         onDismissRequest = { keep(); onDismiss() },
@@ -177,11 +186,49 @@ internal fun SnapshotDialog(controller: TesterController, run: ActiveRun?, onDis
                     }
                 }
                 if ((screen != null && choice.phone) || (link != null && choice.camera)) {
-                    TextButton(onClick = { link?.address = address.trim(); devices = null; looking++ }) { Text("Look again") }
+                    QuietButton("Look again", onClick = { controller.cameraAddress = address.trim(); devices = null; looking++ })
                 }
                 if (run != null) OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
+                if (controller.platform.phoneLogs != null) {
+                    CheckRow("Record the wallet app's log on the phone under test (adb logcat, or idevicesyslog on iPhone)", controller.phoneLog) {
+                        controller.phoneLog = it
+                    }
+                    if (controller.phoneLog) OutlinedTextField(
+                        controller.walletAppId, { controller.walletAppId = it.trim() },
+                        label = { Text("Wallet app id (Android packages starting with it)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 CheckRow("Also at each step (tap start, phone detected, waits, lift, questions)", controller.snapshotEachStep) { controller.snapshotEachStep = it }
                 CheckRow("Also when each run ends", controller.snapshotAtEnd) { controller.snapshotAtEnd = it }
+                Text("After the phone is lifted", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0, 1, 2, 3, 5).forEach { n ->
+                        FilterChip(
+                            selected = controller.snapshotsAfterLift == n,
+                            onClick = { controller.snapshotsAfterLift = n },
+                            label = { Text(if (n == 0) "None" else "$n") },
+                        )
+                    }
+                }
+                if (controller.snapshotsAfterLift > 0) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1, 2, 3, 5, 10).forEach { s ->
+                            FilterChip(
+                                selected = controller.afterLiftSeconds == s,
+                                onClick = { controller.afterLiftSeconds = s },
+                                label = { Text("every $s s") },
+                            )
+                        }
+                    }
+                    Text(
+                        "The wallet result screen often changes after the lift: snapshots at " +
+                            (1..controller.snapshotsAfterLift).joinToString(", ") { "${it * controller.afterLiftSeconds}" } + " s after it.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Text("Image size in the report", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SnapshotSize.entries.forEach { size ->
@@ -197,16 +244,16 @@ internal fun SnapshotDialog(controller: TesterController, run: ActiveRun?, onDis
         },
         confirmButton = {
             if (run != null) {
-                Button(enabled = choice.copy(phone = choice.phone && screen != null, camera = choice.camera && link != null).any, onClick = {
+                MainButton("Take snapshot", enabled = choice.copy(phone = choice.phone && screen != null, camera = choice.camera && link != null).any, onClick = {
                     keep()
                     onDismiss()
                     controller.snapshot(run, note, choice)
-                }) { Text("Take snapshot") }
+                })
             } else {
-                Button(onClick = { keep(); onDismiss() }) { Text("Done") }
+                MainButton("Done", onClick = { keep(); onDismiss() })
             }
         },
-        dismissButton = { if (run != null) TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (run != null) QuietButton("Cancel", onClick = onDismiss) },
     )
 }
 

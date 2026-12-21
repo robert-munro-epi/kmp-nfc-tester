@@ -16,6 +16,9 @@ interface PcscApi {
 
     /** Null when the reader cannot tell. */
     fun isCardPresent(reader: String): Boolean?
+
+    /** Drops the PC/SC context so the next call opens a new one (after the smart card service restarted). */
+    fun reset() {}
 }
 
 interface PcscCard {
@@ -48,8 +51,8 @@ class SmartcardIoApi : PcscApi {
     override fun readerNames(): List<String> = try {
         terminals().list().map { it.name }
     } catch (e: CardException) {
-        // A stale PC/SC context after unplug or service restart: a new factory gets a new context.
-        factory = runCatching { TerminalFactory.getInstance("PC/SC", null) }.getOrNull()
+        // A stale PC/SC context after unplug or service restart.
+        reset()
         try {
             terminals().list().map { it.name }
         } catch (again: Exception) {
@@ -57,6 +60,22 @@ class SmartcardIoApi : PcscApi {
         }
     } catch (e: Exception) {
         throw PcscUnavailable(e.message ?: e.toString(), e)
+    }
+
+    /**
+     * The JDK keeps one PC/SC context for the whole process (`PCSCTerminals.contextId`, static) and never renews it,
+     * so a new [TerminalFactory] alone reuses the dead context. Clearing the field makes the next factory establish a
+     * new one. Needs `--add-opens java.smartcardio/sun.security.smartcardio=ALL-UNNAMED`; without it only the factory
+     * is renewed.
+     */
+    override fun reset() {
+        runCatching {
+            Class.forName("sun.security.smartcardio.PCSCTerminals").getDeclaredField("contextId").apply {
+                isAccessible = true
+                setLong(null, 0L)
+            }
+        }
+        factory = runCatching { TerminalFactory.getInstance("PC/SC", null) }.getOrNull()
     }
 
     private fun terminal(name: String): CardTerminal? = runCatching { terminals().getTerminal(name) }.getOrNull()

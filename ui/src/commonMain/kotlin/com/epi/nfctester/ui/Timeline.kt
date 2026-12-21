@@ -1,5 +1,9 @@
 package com.epi.nfctester.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -86,7 +89,9 @@ internal fun TraceView(events: List<TraceEntry>, modifier: Modifier = Modifier, 
 
 @Composable
 private fun Timeline(events: List<TraceEntry>, selected: Int?, onSelect: (Int?) -> Unit, modifier: Modifier, emptyText: String) {
-    var kinds by remember { mutableStateOf(RowKind.entries.toSet()) }
+    // Kind chips show only the chosen kinds; none chosen shows everything.
+    var only by remember { mutableStateOf(emptySet<RowKind>()) }
+    val kinds = only.ifEmpty { RowKind.entries.toSet() }
     var problemsOnly by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var openGroups by remember { mutableStateOf(setOf<Int>()) }
@@ -95,7 +100,6 @@ private fun Timeline(events: List<TraceEntry>, selected: Int?, onSelect: (Int?) 
     val atEnd by remember { derivedStateOf { !state.canScrollForward } }
     var follow by remember { mutableStateOf(true) }
     var unseen by remember { mutableStateOf(0) }
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(atEnd) { if (atEnd) { follow = true; unseen = 0 } else if (state.isScrollInProgress) follow = false }
     LaunchedEffect(items.size) {
@@ -103,30 +107,41 @@ private fun Timeline(events: List<TraceEntry>, selected: Int?, onSelect: (Int?) 
         if (follow) state.animateScrollToItem(items.size - 1) else unseen++
     }
 
-    BoxWithConstraints(modifier) {
-    // Phones: filters behind a toggle so the rows keep the height.
-    val compact = maxWidth < 600.dp
+    Box(modifier) {
+    // Filters are collapsed behind a chip so the rows keep the height; the x resets them.
     var showFilters by remember { mutableStateOf(false) }
-    val filtering = kinds.size != RowKind.entries.size || problemsOnly || query.isNotBlank()
+    val active = (if (only.isNotEmpty()) 1 else 0) + (if (problemsOnly) 1 else 0) + (if (query.isNotBlank()) 1 else 0)
     Column(Modifier.fillMaxSize()) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            if (compact) {
-                FilterChip(selected = showFilters || filtering, onClick = { showFilters = !showFilters }, label = { Text(if (filtering) "Filters (on)" else "Filters") })
+            FilterChip(
+                selected = active > 0,
+                onClick = { showFilters = !showFilters },
+                label = { Text(if (active > 0) "Filters ($active)" else "Filters") },
+                trailingIcon = { Icon(BarIcons.DropDown, contentDescription = null, modifier = Modifier.rotate(if (showFilters) 180f else 0f)) },
+            )
+            if (active > 0) {
+                IconButton(onClick = { only = emptySet(); problemsOnly = false; query = "" }, modifier = Modifier.size(32.dp)) {
+                    Icon(BarIcons.Close, contentDescription = "Clear filters")
+                }
             }
-            if (!compact || showFilters) {
+            if (showFilters) {
                 RowKind.entries.forEach { k ->
-                    FilterChip(selected = k in kinds, onClick = { kinds = if (k in kinds) kinds - k else kinds + k }, label = { Text(k.label) })
+                    FilterChip(selected = k in only, onClick = { only = if (k in only) only - k else only + k }, label = { Text(k.label) })
                 }
                 FilterChip(selected = problemsOnly, onClick = { problemsOnly = !problemsOnly }, label = { Text("Problems only") })
-                OutlinedTextField(query, { query = it }, placeholder = { Text("Search label, hex, SW") }, singleLine = true, modifier = Modifier.width(220.dp))
+                OutlinedTextField(
+                    query,
+                    { query = it },
+                    placeholder = { Text("Search label, hex, SW") },
+                    singleLine = true,
+                    trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(BarIcons.Close, contentDescription = "Clear search") } } } else null,
+                    modifier = Modifier.width(240.dp),
+                )
             }
-            val visible = items.flatMap { if (it is TimelineItem.Repeats) it.entries else listOf(it.first) }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(TimelineModel.markdown(visible))) }) { Text("Copy table") }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(SessionJson.json.encodeToString(ListSerializer(TraceEntry.serializer()), visible))) }) { Text("Copy JSON") }
         }
         HorizontalDivider()
         if (events.isEmpty()) {

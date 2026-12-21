@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,8 +68,8 @@ internal fun HardwareCheckScreen(controller: TesterController) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (transport is FakeTransport && controller.checking) {
-                OutlinedButton(onClick = transport::place) { Text("Place phone") }
-                OutlinedButton(onClick = transport::lift) { Text("Lift phone") }
+                SecondButton("Place phone", onClick = transport::place)
+                SecondButton("Lift phone", onClick = transport::lift)
             }
             blocker?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

@@ -36,6 +36,7 @@ include(
     ":core:scenario",
     ":transport:pcsc",
     ":transport:android",
+    ":designsystem",
     ":ui",
     ":app:desktop",
     ":app:android",

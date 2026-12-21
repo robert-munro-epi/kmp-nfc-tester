@@ -1,20 +1,11 @@
 package com.epi.nfctester.desktop
 
-import com.epi.nfctester.ui.ReportStore
+import com.epi.nfctester.ui.FolderReportStore
+import com.epi.nfctester.ui.JavaReportFiles
 import java.io.File
 
-/** Writes reports to the workspace `reports/` folder (02-architecture.md, persistence). */
-class FileReportStore(private val dir: File) : ReportStore {
-    override val location: String get() = dir.path
-
-    override fun save(baseName: String, sessionJson: String, markdown: String): String {
-        dir.mkdirs()
-        File(dir, "$baseName.nfcsession.json").writeText(sessionJson)
-        val md = File(dir, "$baseName.md")
-        md.writeText(markdown)
-        return md.path
-    }
-
+/** Writes reports to the workspace `reports/` folder, one folder per session (02-architecture.md, persistence). */
+class FileReportStore(private val dir: File) : FolderReportStore(JavaReportFiles(dir), dir.path) {
     override val canImport: Boolean get() = true
 
     override suspend fun pickImport(): Pair<String, String>? {
@@ -26,36 +17,10 @@ class FileReportStore(private val dir: File) : ReportStore {
         return file.name to file.readText()
     }
 
-    override fun list(): List<String> =
-        dir.listFiles { f -> f.name.endsWith(SUFFIX) }.orEmpty()
-            .sortedByDescending { it.lastModified() }
-            .map { it.name.removeSuffix(SUFFIX) }
-
-    override fun read(baseName: String): String = File(dir, baseName + SUFFIX).readText()
-
-    override fun delete(baseName: String) {
-        File(dir, baseName + SUFFIX).delete()
-        File(dir, "$baseName.md").delete()
-        File(dir, "$baseName.snapshots").deleteRecursively()
-    }
-
-    override fun saveImage(baseName: String, name: String, png: ByteArray): String {
-        val folder = File(dir, "$baseName.snapshots").apply { mkdirs() }
-        File(folder, name).writeBytes(png)
-        return "$baseName.snapshots/$name"
-    }
-
-    override fun readImage(baseName: String, path: String): ByteArray? =
-        File(dir, path).takeIf { it.isFile && it.canonicalPath.startsWith(dir.canonicalPath) }?.readBytes()
-
     override val canReveal: Boolean get() = System.getProperty("os.name").startsWith("Mac")
 
     override fun reveal(baseName: String) {
-        ProcessBuilder("open", "-R", File(dir, baseName + SUFFIX).path).start()
-    }
-
-    private companion object {
-        const val SUFFIX = ".nfcsession.json"
+        ProcessBuilder("open", "-R", File(dir, jsonPath(baseName)).path).start()
     }
 }
 

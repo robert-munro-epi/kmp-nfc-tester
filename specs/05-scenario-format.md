@@ -113,7 +113,7 @@ Each step has an `op`, plus the common keys:
 | `select_aid` | `aid` (`"auto"` default, or hex), `fallback_aid` | Auto picks from the PPSE list (04-emv-engine.md section 5) |
 | `gpo` | `fallback_data`, `terminal` | Builds PDOL data from the card's PDOL; label shows the amount (`GPO 10.00 EUR`) |
 | `read_records` | `fallback_afl` | One READ RECORD per record in the AFL |
-| `generate_ac` | `request` (`ARQC` default, `TC`, `AAC`), `fallback_data`, `terminal` | Builds CDOL1 data. Skipped with a note if the card returned its cryptogram in GPO and has no CDOL1 |
+| `generate_ac` | `request` (`ARQC` default, `TC`, `AAC`), `cda` (true: P1 bit 10 asks for a CDA signature, so ARQC is sent as `80 AE 90 00`), `fallback_data`, `terminal` | Builds CDOL1 data. Skipped with a note if the card returned its cryptogram in GPO and has no CDOL1 |
 | `field_off` | `on_after_ms` (optional) | Switches the field off; if `on_after_ms` is set, back on after that time, then waits 8 s for the phone. If it does not come back, the tap ends with `link_lost` (expected, the app ended its session). Needs `FIELD_CONTROL` |
 | `send_until_lift` | `hex`, `interval_ms` (500), `timeout_s` | Resends the command until the phone leaves. Not lifted in time gives `not_lifted` (INCONCLUSIVE). A deviation stops it. The tap's `end` must be `none` after it |
 

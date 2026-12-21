@@ -19,11 +19,19 @@ internal class BarAction(
     val icon: ImageVector? = null,
     /** Options in a menu attached to the button (a button group with a dropdown arrow). */
     val menu: List<BarMenuItem> = emptyList(),
+    /** Starts a new group: a divider is drawn before it on wide screens. */
+    val groupStart: Boolean = false,
     val onClick: () -> Unit,
-)
+) {
+    fun startingGroup() = BarAction(label, enabled, primary, icon, menu, groupStart = true, onClick = onClick)
+}
 
-/** An item of a [BarAction.menu]. [checked] non null: a toggle shown with a check box. */
-internal class BarMenuItem(val label: String, val checked: Boolean? = null, val enabled: Boolean = true, val onClick: () -> Unit)
+/** An item of a [BarAction.menu]. [checked] non null: a toggle shown with a check box. [header]: a section title, not clickable. */
+internal class BarMenuItem(val label: String, val checked: Boolean? = null, val enabled: Boolean = true, val header: Boolean = false, val onClick: () -> Unit) {
+    companion object {
+        fun header(label: String) = BarMenuItem(label, header = true) {}
+    }
+}
 
 internal class BarContent(val owner: Any, val onBack: (() -> Unit)?, val backEnabled: Boolean, val actions: List<BarAction>)
 

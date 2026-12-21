@@ -66,6 +66,39 @@ class TesterControllerTest {
     }
 
     @Test
+    fun thePhoneLogIsNeverTakenFromAPhoneOfAnotherOs() = runTest {
+        val xiaomi = ConnectedPhone("adb:1", "Xiaomi 14T Pro", "Android", "16")
+        val logs = object : PhoneLogs {
+            val started = mutableListOf<ConnectedPhone>()
+            override suspend fun start(phone: ConnectedPhone, sinceMillis: Long, appId: String): PhoneLogRecording {
+                started += phone
+                return object : PhoneLogRecording {
+                    override val source = "test"
+                    override suspend fun stop() = emptyList<RawLogLine>()
+                }
+            }
+        }
+        val platform = PlatformInfo.DESKTOP.copy(
+            reports = MemoryStore(),
+            phoneFinder = object : PhoneFinder { override suspend fun phones() = listOf(xiaomi) },
+            phoneLogs = logs,
+        )
+        val controller = TesterController(platform, backgroundScope)
+        controller.details = SessionDetails(tester = "Rob", phoneOs = "iOS")
+        testScheduler.advanceUntilIdle()
+
+        controller.start(scenario("happy-path"), emptyMap())
+        val run = assertNotNull(controller.active)
+        run.job!!.join()
+        controller.answer(run, 0, "success")
+        controller.save(run)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(logs.started.isEmpty())
+        assertTrue(run.phoneLog!!.problems.single().contains("no iOS phone under test on USB"), run.phoneLog.toString())
+    }
+
+    @Test
     fun twoRunsOfAScenarioCompareStepByStep() = runTest {
         val controller = TesterController(PlatformInfo.DESKTOP.copy(reports = MemoryStore()), backgroundScope)
         controller.snapshotAtEnd = false
@@ -149,7 +182,7 @@ class TesterControllerTest {
         assertEquals("success" to "card_error", r.outcomes.single().let { it.expected to it.answer })
         assertEquals(Verdict.FAIL, r.verdict)
 
-        assertNull(controller.renameReport(name, "Python baseline"))
+        assertEquals(name to null, controller.renameReport(name, "Python baseline"))
         assertEquals("Python baseline", SessionJson.decode(store.read(name)).session.title)
 
         val other = controller.compareCandidates().first { it.run.id == r.id }
@@ -294,6 +327,35 @@ class TesterControllerTest {
         assertTrue(steps.all { it.kind == "step" && it.cameraDevice == "Moto camera" && it.phoneDevice == "Pixel 9" }, steps.toString())
         assertTrue(run.snapshots.all { it.camera != null })
         assertEquals(setOf("A1"), shot.toSet())
+    }
+
+    @Test
+    fun snapshotsAreTakenAfterTheLiftEvenWhenTheRunHasEnded() = runTest {
+        val controller = TesterController(PlatformInfo.DESKTOP, backgroundScope)
+        controller.snapshotChoice = SnapshotChoice(state = true, testerApp = false, phone = false)
+        controller.snapshotAtEnd = false
+        controller.snapshotsAfterLift = 2
+        controller.afterLiftSeconds = 1
+        testScheduler.advanceUntilIdle()
+
+        controller.start(scenario("happy-path"), emptyMap())
+        val run = assertNotNull(controller.active)
+        run.job!!.join()
+        assertNotNull(run.result)
+        assertTrue(run.snapshots.isEmpty(), "the first comes a second after the lift")
+        testScheduler.advanceTimeBy(10_000)
+        testScheduler.runCurrent()
+
+        assertEquals(listOf("lift", "lift"), run.snapshots.map { it.meta.kind })
+        assertTrue(run.snapshots.all { it.meta.note.endsWith("s after the lift") })
+
+        controller.snapshotsAfterLift = 0
+        controller.runAgain()
+        val again = assertNotNull(controller.active)
+        again.job!!.join()
+        testScheduler.advanceTimeBy(10_000)
+        testScheduler.runCurrent()
+        assertTrue(again.snapshots.isEmpty())
     }
 
     @Test

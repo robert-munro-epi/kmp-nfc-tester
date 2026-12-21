@@ -6,6 +6,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +29,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -95,7 +97,7 @@ internal fun CompareDialog(controller: TesterController, a: CompareSide, onDismi
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { QuietButton("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -117,28 +119,39 @@ internal fun CompareScreen(controller: TesterController, c: RunComparison) {
         (!hide && r.kind == DiffKind.CHANGING)
     val flowDiffs = c.rows.count(::differs)
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val ua = c.a.run.underTestOr(c.a.session)
-            val ub = c.b.run.underTestOr(c.b.session)
-            Text("A  ${c.a.title}", color = A_COLOR, fontWeight = FontWeight.SemiBold)
-            Text("    Under test: ${ua.text}", style = MaterialTheme.typography.bodySmall)
-            Text("B  ${c.b.title}", color = B_COLOR, fontWeight = FontWeight.SemiBold)
-            Text("    Under test: ${ub.text}", style = MaterialTheme.typography.bodySmall)
-            if (ua != ub) Text("Different phone, build or environment under test.", color = WARNING_COLOR, style = MaterialTheme.typography.bodySmall)
-            if (!c.sameScenario) Text("Different scenarios: steps are matched by name.", color = WARNING_COLOR, style = MaterialTheme.typography.bodySmall)
-            val resultDiffs = c.result.count { it.differs }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (flowDiffs == 0 && resultDiffs == 0) {
-                    Text("IDENTICAL", color = OK_COLOR, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        val resultDiffs = c.result.count { it.differs }
+        val identical = flowDiffs == 0 && resultDiffs == 0
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val ua = c.a.run.underTestOr(c.a.session)
+                val ub = c.b.run.underTestOr(c.b.session)
+                Text("A  ${c.a.title}", color = A_COLOR, fontWeight = FontWeight.SemiBold)
+                Text("    Under test: ${ua.text}", style = MaterialTheme.typography.bodySmall)
+                Text("B  ${c.b.title}", color = B_COLOR, fontWeight = FontWeight.SemiBold)
+                Text("    Under test: ${ub.text}", style = MaterialTheme.typography.bodySmall)
+                if (ua != ub) Text("Different phone, build or environment under test.", color = WARNING_COLOR, style = MaterialTheme.typography.bodySmall)
+                if (!c.sameScenario) Text("Different scenarios: steps are matched by name.", color = WARNING_COLOR, style = MaterialTheme.typography.bodySmall)
+            }
+            // The verdict, top right so it is the first thing seen.
+            val color = if (identical) OK_COLOR else MaterialTheme.colorScheme.error
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = color.copy(alpha = 0.1f),
+                border = BorderStroke(2.dp, color),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 280.dp), horizontalAlignment = Alignment.End) {
+                    Text(if (identical) "IDENTICAL" else "DIFFERENT", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        listOf(
+                            if (flowDiffs == 0) "same flow" else "$flowDiffs of ${c.rows.size} steps differ",
+                            if (resultDiffs == 0) "same result" else "$resultDiffs result field${if (resultDiffs == 1) "" else "s"} differ",
+                        ).joinToString(", ").replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (hide && c.rows.any { it.kind == DiffKind.CHANGING }) {
+                        Text("Changing values hidden", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Text(
-                    listOf(
-                        if (flowDiffs == 0) "same flow" else "$flowDiffs of ${c.rows.size} steps differ",
-                        if (resultDiffs == 0) "same result" else "$resultDiffs result field${if (resultDiffs == 1) "" else "s"} differ",
-                    ).joinToString(", ").replaceFirstChar { it.uppercase() } +
-                        if (hide && c.rows.any { it.kind == DiffKind.CHANGING }) " (values that change every transaction hidden)" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
         val tabs = CompareTab.entries.filter { it != CompareTab.SNAPSHOTS || c.snapshots.isNotEmpty() }

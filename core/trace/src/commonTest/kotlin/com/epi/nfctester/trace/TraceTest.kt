@@ -37,6 +37,84 @@ class TraceTest {
         assertEquals(file, SessionJson.decode(text))
     }
 
+    private val walletLog = PhoneLog(
+        device = "Xiaomi 14T Pro", source = "adb logcat",
+        lines = listOf(
+            PhoneLogLine(0.4, "WaApduService", "processCommandApdu() apdu: 00a404000e325041592e5359532e444446303100"),
+            PhoneLogLine(0.5, "FlowEventsImpl", "HLDR: Get last auth timestamp: 1797513000000, 1200000 ms ago"),
+            PhoneLogLine(0.5, "FlowEventsImpl", "Is authenticated? false"),
+            PhoneLogLine(1.0, "PosNfcPaymentViewModel", "scanState updated: Scanning"),
+            PhoneLogLine(1.1, "PosNfcPaymentViewModel", "scanState updated: Scanning"),
+            PhoneLogLine(5.2, "FlowEventsImpl", "[HCE] HNTL: Transaction completed: Transaction Interrupted, since transaction started: 5021ms", "W"),
+            PhoneLogLine(5.3, "PosNfcPaymentViewModel", "scanState updated: DeclinedNoOtherCards"),
+        ),
+    )
+
+    @Test
+    fun walletLogSummaryNamesTheSdkDecision() {
+        assertEquals(
+            listOf(
+                "SDK outcome: Transaction Interrupted",
+                "Authenticated: no (last 20.0 min before)",
+                "Wallet received 1 command(s), first 00A404000E3250",
+                "Screen: Scanning → DeclinedNoOtherCards",
+            ),
+            walletLog.summary,
+        )
+    }
+
+    @Test
+    fun walletLogKeepsEveryLineAndRedactsKeys() {
+        val lines = listOf(
+            PhoneLogLine(-1.0, "qW", "getDataEncryptionKey() - dek value: D3561291D67EA5E0BA01A6D2CB68F5B1, iv: 93F79D5F182032F600493ED06221A362"),
+        ) + List(6000) { PhoneLogLine(it.toDouble(), "Bdb", "processApdu() step $it") } + listOf(
+            PhoneLogLine(6001.0, "xWb", "isVelocityExceeded() ? true, remainingCredentialsCount: 0"),
+            PhoneLogLine(6002.0, "xWb", "\tat rkkkkk.ys.lSb.gFe(rkkkkk.ys.lSb:132)", "E"),
+        )
+        val kept = WalletLog.keep(lines)
+        assertEquals(lines.size, kept.size)
+        assertEquals("getDataEncryptionKey() - dek value: D356…(redacted), iv: 93F7…(redacted)", kept.first().text)
+        assertEquals(lines.last().text, kept.last().text)
+        assertTrue("Credentials left: 0" in PhoneLog("", "", kept).summary)
+        val refill = PhoneLog("", "", listOf(
+            PhoneLogLine(1.0, "RetrofitWesClient", "<-- 401 https://api.stg.tp.idemia.io/wallet-management/v1.32/wallets/5d58/tokens/976d (76ms)"),
+            PhoneLogLine(2.0, "RetrofitWesClient", "<-- 200 https://api.stg.tp.idemia.io/ok (10ms)"),
+            PhoneLogLine(3.0, "DefaultTokenCredentialsInteractor", "Replenishment result: is success false"),
+            PhoneLogLine(4.0, "DefaultTokenCredentialsInteractor", "Replenishment result: is success true"),
+        )).summary
+        assertEquals(listOf("Credentials refill failed", "Server error: 401 https://api.stg.tp.idemia.io/wallet-management/v1.32/wallets/5d58/tokens/976d"), refill)
+        val launch = "Checking to launch PosNfcActivity. isActivityRunningNow: true"
+        assertEquals(launch, WalletLog.redact(launch))
+        assertEquals("decrypt key: D356…(redacted) nonce: 93F7…(redacted)", WalletLog.redact("decrypt key: D3561291D67EA5E0BA01 nonce: 93F79D5F182032F600493ED0"))
+    }
+
+    @Test
+    fun noCredentialsLeftMakesTheRunInconclusiveAndIsReported() {
+        val empty = PhoneLog("Xiaomi", "adb logcat", listOf(
+            PhoneLogLine(1.0, "IZb", "isVelocityExceeded() ? true, remainingCredentialsCount: 0"),
+            PhoneLogLine(2.0, "xWb", "rkkkkk.ys.DOp: Credentials depleted"),
+            PhoneLogLine(3.0, "RetrofitWesClient", "<-- 401 https://api.stg.tp.idemia.io/tokens/976d (76ms)"),
+            PhoneLogLine(4.0, "DefaultTokenCredentialsInteractor", "Replenishment result: is success false"),
+        ))
+        assertEquals(2, empty.alerts.size)
+        assertTrue("server answered 401" in empty.alerts[1], empty.alerts[1])
+        val run = session().runs.single().withPhoneLog(empty)
+        assertEquals(Verdict.INCONCLUSIVE, run.verdict)
+        val md = MarkdownReport.build(session().copy(runs = listOf(run)), TimeZone.UTC)
+        assertTrue("> **Wallet problem:** The wallet has no payment credentials left" in md, md)
+        assertEquals(Verdict.FAIL, session().runs.single().withPhoneLog(walletLog).verdict)
+        assertTrue(walletLog.alerts.isEmpty())
+    }
+
+    @Test
+    fun phoneLogIsSavedAndReported() {
+        val file = session().let { it.copy(runs = it.runs.map { r -> r.copy(phoneLog = walletLog) }) }
+        assertEquals(file, SessionJson.decode(SessionJson.encode(file)))
+        val md = MarkdownReport.build(file, TimeZone.UTC)
+        assertTrue("SDK outcome: Transaction Interrupted" in md, md)
+        assertTrue("scanState updated: DeclinedNoOtherCards" in md, md)
+    }
+
     @Test
     fun markdownCollapsesResendsAndKeepsPythonLayout() {
         val md = MarkdownReport.build(session(), TimeZone.UTC)

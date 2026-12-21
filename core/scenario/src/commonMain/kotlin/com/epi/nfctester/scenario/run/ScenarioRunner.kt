@@ -369,7 +369,9 @@ class ScenarioRunner(
                 }
                 val dol = dolData(state.cdol1, step, "GENERATE AC")
                 val type = step.request ?: CryptogramType.ARQC
-                listOf(Planned("${prefix}GENERATE AC${if (type != CryptogramType.ARQC) " ${type.name}" else ""}", Commands.generateAc(dol.data, type), dol))
+                val cda = step.cda == true
+                val name = listOfNotNull(type.name.takeIf { type != CryptogramType.ARQC }, "CDA".takeIf { cda }).joinToString(" ")
+                listOf(Planned("${prefix}GENERATE AC${if (name.isNotEmpty()) " $name" else ""}", Commands.generateAc(dol.data, type, cda), dol))
             }
             StepOp.FIELD_OFF, StepOp.SEND_UNTIL_LIFT -> emptyList()
         }

@@ -23,13 +23,13 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.epi.nfctester.desktop.MainKt"
-        jvmArgs += listOf("--add-modules", "java.smartcardio")
+        jvmArgs += listOf("--add-modules", "java.smartcardio", "--add-opens", "java.smartcardio/sun.security.smartcardio=ALL-UNNAMED")
         nativeDistributions {
             // Unsigned for now (08-roadmap.md): run from IntelliJ or `./gradlew :app:desktop:packageDmg`.
             targetFormats(TargetFormat.Dmg)
             packageName = "NFC Payment Tester"
             packageVersion = "1.0.0"
-            modules("java.smartcardio")
+            modules("java.smartcardio", "java.prefs")
             macOS {
                 bundleID = "com.epi.nfctester.desktop"
             }

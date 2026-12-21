@@ -1,37 +1,47 @@
 [
   {
     "id": "success",
-    "label": "Payment completed (happy path)",
+    "label": "Payment completed",
     "expectable": true
   },
   {
     "id": "timeout",
-    "label": "Timeout screen shown",
+    "label": "Timeout",
     "expectable": true
   },
   {
     "id": "generic_error",
-    "label": "'Something went wrong' (iPhone: NFC sheet dismissed with red exclamation mark)",
+    "label": "Something went wrong",
     "expectable": true
   },
   {
     "id": "card_error",
-    "label": "'Card error' (iPhone: NFC sheet dismissed with red exclamation mark)",
+    "label": "Card error",
+    "expectable": true
+  },
+  {
+    "id": "terminal_error",
+    "label": "Terminal error",
+    "expectable": true
+  },
+  {
+    "id": "declined",
+    "label": "Declined",
     "expectable": true
   },
   {
     "id": "action_required",
-    "label": "'Wallet action required', asked to unlock again, then 'Hold near reader' (iPhone: NFC sheet dismissed with red exclamation mark, Face ID or passcode)",
+    "label": "Wallet action required",
     "expectable": true
   },
   {
     "id": "nothing",
-    "label": "Nothing changed, still waiting for the reader (iPhone: 'Hold near reader')",
+    "label": "Nothing changed",
     "expectable": false
   },
   {
     "id": "other",
-    "label": "Something else (describe it next)",
+    "label": "Something else (describe it)",
     "expectable": false,
     "note_required": true
   }

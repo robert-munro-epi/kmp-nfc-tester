@@ -47,6 +47,9 @@ kmp-nfc/
   transport/pcsc/           jvmMain (desktop)
   transport/android/        androidMain
   ui/                       commonMain Compose UI, desktopMain and androidMain bits
+  designsystem/             Wero design system (theme tokens, fonts, buttons, alerts) for desktop and Android
+  designsystem/upstream/    copy of Prototype-AgenticDesignSystem/kmp/design-system/src, replaced by tools/sync-design-system.sh, never edited here
+  tools/                    scripts (sync-design-system.sh)
   app/desktop/              Compose Desktop entry point, unsigned DMG packaging (`packageDmg`)
   app/android/              Android application
   camera/link/              camera phone protocol, server and client (ktor-network): desktop, Android, iOS
@@ -54,7 +57,7 @@ kmp-nfc/
   camera/ios/               Xcode shell for the iOS camera app (links the CameraApp framework from camera/app)
   app/camera-android/       Android application of the camera app
   scenarios/                shared scenarios (new format) + outcomes.json; also bundled as built-in resources
-  reports/                  session reports (.md + .nfcsession.json) and snapshot images, local only (git-ignored)
+  reports/                  one folder per session (.md, .nfcsession.json, snapshots/), local only (git-ignored)
   specs/                    these documents
   docs/                     EMV books (reference only, not bundled)
   python_app/               reference implementation, local only (git-ignored), kept in sync until P1 parity
@@ -105,6 +108,9 @@ Trace event model, session model, JSON (de)serialisation, Markdown export. Detai
 ### 4.6 ui
 Compose screens, ViewModels and UI state. Adaptive layout: three panes on desktop, stacked navigation on Android phones. Details in 06-ui-ux.md.
 
+### 4.7 designsystem
+The Wero design system (Compose Multiplatform, generated from Figma) used by ui for its theme, fonts, buttons and alerts. `designsystem/upstream/` is a verbatim copy of the design system sources; `designsystem/build.gradle.kts` is ours and builds it for desktop and Android only (its iOS and JS sources are copied but not built). To update: `tools/sync-design-system.sh` (copies the last commit of the source repo; `--working-tree` copies local edits too; a path argument picks another checkout), then build. `upstream/SOURCE.txt` records the source and commit. The camera phone app does not use it.
+
 ## 5. Runtime model
 
 ```mermaid
@@ -144,7 +150,7 @@ All data is plain files, no database. Scenarios and reports are shared through t
 
 **Workspace folder**: the desktop app works on a workspace folder, by default the checkout of this repository (chosen on first start, stored in settings). Shared data lives in it:
 - `<workspace>/scenarios/`: shared scenarios. New and edited scenarios are saved here, so they are shared by committing them.
-- `<workspace>/reports/`: one Markdown report and one JSON session file per session (`<yyyyMMdd-HHmmss>-<tester>.md` and `.nfcsession.json`), written after every run. Not committed (git-ignored); shared by attaching the files to tickets.
+- `<workspace>/reports/`: one folder per session (`<yyyyMMdd-HHmmss>-<tester>/`, renamed with the report's name) with the Markdown report, the JSON session file and the snapshot images (07 section 4), written after every run. Not committed (git-ignored); shared by attaching the files to tickets.
 
 Note: the Python tool's `.gitignore` excludes its `reports/` folder. The KMP app's reports go to the repository root `reports/`, which is git-ignored too.
 

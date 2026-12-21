@@ -1,5 +1,7 @@
 package com.epi.nfctester.ui
 
+import com.epi.nfctester.trace.TraceEntry
+import com.epi.nfctester.transport.RemovalResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -41,6 +43,11 @@ import com.epi.nfctester.trace.Snapshot
 import com.epi.nfctester.trace.ScenarioRef
 import com.epi.nfctester.trace.ReportImport
 import com.epi.nfctester.trace.UnderTest
+import com.epi.nfctester.trace.PhoneLog
+import com.epi.nfctester.trace.PhoneLogLine
+import com.epi.nfctester.trace.WalletLog
+import com.epi.nfctester.trace.withPhoneLog
+import com.epi.nfctester.trace.LiftResult
 import com.epi.nfctester.trace.TraceEvent
 import com.epi.nfctester.trace.TraceRecorder
 import com.epi.nfctester.transport.CardSession
@@ -52,6 +59,7 @@ import com.epi.nfctester.transport.fake.FakeTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -182,6 +190,18 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         return true
     }
 
+    /** Deletes a stored scenario file; returns an error message, or null when done. */
+    fun deleteScenario(entry: CatalogEntry.Valid): String? {
+        if (!entry.editable) return "Bundled scenarios cannot be deleted."
+        return try {
+            platform.scenarios?.delete(entry.fileName)
+            reloadScenarios()
+            null
+        } catch (x: Exception) {
+            "Could not delete: ${x.message ?: x}"
+        }
+    }
+
     fun deleteEditorFile() {
         val e = editor ?: return
         val file = e.originalFile ?: return
@@ -298,11 +318,26 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
     /** Take a snapshot at each scenario item: tap start, phone detected, waits, lift, questions after a tap. */
     var snapshotEachStep by mutableStateOf(false)
 
+    /** Snapshots after each lift (the phone left the reader), to see the wallet result screen as it changes; 0 for none. */
+    var snapshotsAfterLift by mutableStateOf(2)
+
+    /** Seconds from the lift to the first of [snapshotsAfterLift], and between them. */
+    var afterLiftSeconds by mutableStateOf(3)
+
     /** Size snapshot images are stored at: smaller ones keep reports light for AI tools that read them. */
     var snapshotSize by mutableStateOf(SnapshotSize.MEDIUM)
 
     /** Add the photos tapped on the camera phone's screen to the run on screen. */
     var cameraTaps by mutableStateOf(true)
+
+    /** Record the wallet and NFC lines of the phone under test's log with each run (06-ui-ux.md section 2.16). */
+    var phoneLog by mutableStateOf(platform.phoneLogs != null)
+
+    /** Android application id of the wallet (or its start) whose lines the phone log keeps. */
+    var walletAppId by mutableStateOf(WalletLog.APP_ID)
+
+    /** The run whose phone log is being recorded. */
+    private var logging: ActiveRun? = null
 
     private var tapJob: Job? = null
 
@@ -311,6 +346,15 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     /** Camera phone to use when several are found. */
     var snapshotCamera by mutableStateOf<String?>(null)
+
+    /** "host:port" of a camera phone on Wi-Fi, passed to [PlatformInfo.camera]; empty for none. */
+    var cameraAddress: String
+        get() = cameraAddressState
+        set(value) {
+            cameraAddressState = value
+            platform.camera?.address = value
+        }
+    private var cameraAddressState by mutableStateOf(platform.camera?.address.orEmpty())
 
     /** Camera phones found the last time we looked. */
     var cameras by mutableStateOf<List<CameraDevice>?>(null)
@@ -347,6 +391,104 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
                 run.stepBusy = false
             }
         }
+    }
+
+    /**
+     * After a lift: [snapshotsAfterLift] snapshots, [afterLiftSeconds] apart, while the run is on screen. They go on
+     * after the run ends (the wallet shows its result then); a new lift starts the series again.
+     */
+    private fun afterLift(run: ActiveRun) {
+        if (snapshotsAfterLift <= 0 || !snapshotChoice.any) return
+        val count = snapshotsAfterLift
+        val gapMs = afterLiftSeconds * 1000L
+        val liftedAt = clock.now()
+        run.liftJob?.cancel()
+        run.liftJob = scope.launch {
+            for (n in 1..count) {
+                delay((liftedAt.toEpochMilliseconds() + n * gapMs - clock.now().toEpochMilliseconds()).coerceAtLeast(0))
+                if (active !== run) return@launch
+                val seconds = (clock.now() - liftedAt).inWholeMilliseconds / 100 / 10.0
+                takeSnapshot(run, "$seconds s after the lift", snapshotChoice, "lift")
+            }
+        }
+    }
+
+    /**
+     * At the run end: a lift recorded as the last item that the event watcher missed starts its series now; without a
+     * lift the tester lifts the phone after the run, so wait for that (up to [LIFT_WATCH]) on the reader.
+     */
+    private fun afterRunLift(run: ActiveRun, t: NfcTransport, events: List<TraceEntry>) {
+        if (run.liftJob != null || snapshotsAfterLift <= 0 || !snapshotChoice.any) return
+        val lift = events.lastOrNull { it.event is TraceEvent.Lift }?.event as? TraceEvent.Lift
+        if (lift != null) {
+            if (lift.result in PHONE_LEFT) afterLift(run)
+            return
+        }
+        run.liftJob = scope.launch {
+            val removal = try {
+                t.awaitRemoval(LIFT_WATCH) { active === run }
+            } catch (_: TransportException) {
+                return@launch
+            }
+            if (removal == RemovalResult.GONE && active === run) afterLift(run)
+        }
+    }
+
+    /** Starts recording the phone log for [run]; a previous run's recording ends now. */
+    private fun startLog(run: ActiveRun) {
+        logging?.let { previous -> scope.launch { finishLog(previous) } }
+        logging = null
+        val logs = platform.phoneLogs ?: return
+        if (!phoneLog) return
+        logging = run
+        val since = Instant.parse(run.startedAt).toEpochMilliseconds()
+        run.logStart = scope.async {
+            try {
+                val phone = logPhone()
+                phone to logs.start(phone, since, walletAppId.trim().ifEmpty { WalletLog.APP_ID })
+            } catch (e: SnapshotException) {
+                run.phoneLog = PhoneLog("", "", problems = listOf("No phone log: ${e.message}"))
+                null
+            }
+        }
+    }
+
+    /** Stops the phone log of [run] and keeps its lines with the run (saved again if it was saved). */
+    private suspend fun finishLog(run: ActiveRun) {
+        val start = run.logStart ?: return
+        run.logStart = null
+        if (logging === run) logging = null
+        val (phone, recording) = start.await() ?: return run.saved.let { saved -> if (saved != null) resave(run, saved) }
+        val runStart = Instant.parse(run.startedAt).toEpochMilliseconds()
+        run.phoneLog = try {
+            val lines = WalletLog.keep(recording.stop().map { PhoneLogLine((it.atMillis - runStart).toDouble(), it.tag, it.text, it.level) })
+            PhoneLog(phone.text, recording.source, lines)
+        } catch (e: SnapshotException) {
+            PhoneLog(phone.text, recording.source, problems = listOf("Phone log: ${e.message}"))
+        }
+        run.saved?.let { saved -> resave(run, saved) }
+    }
+
+    /**
+     * The phone under test on USB for the log: the only phone that is not a camera phone, else the one that matches
+     * the phone or the OS set in the session details.
+     */
+    private suspend fun logPhone(): ConnectedPhone {
+        val finder = platform.phoneFinder ?: throw SnapshotException("phones on USB cannot be listed here")
+        val cameraIds = if (platform.camera != null) {
+            (cameras ?: runCatching { findCameras() }.getOrDefault(emptyList())).map { it.id }.toSet()
+        } else emptySet()
+        val u = details.underTest
+        val all = finder.phones().filter { it.id !in cameraIds }
+        // Never log another phone than the one under test: with the OS set, only phones of that OS count.
+        val phones = if (u.phoneOs.isBlank()) all else all.filter { it.os.equals(u.phoneOs, ignoreCase = true) }
+        if (phones.size == 1) return phones.single()
+        if (phones.isEmpty()) {
+            val os = u.phoneOs.takeIf { it.isNotBlank() }?.let { "$it " }.orEmpty()
+            throw SnapshotException("no ${os}phone under test on USB. Connect it (Android: USB debugging on; iPhone: trusted).")
+        }
+        phones.filter { u.phone.isNotBlank() && (it.text == u.phone || u.phone.startsWith(it.model)) }.singleOrNull()?.let { return it }
+        throw SnapshotException("several phones on USB (${phones.joinToString { it.text }}): set the phone under test in the session details")
     }
 
     private suspend fun takeSnapshot(run: ActiveRun, note: String, choice: SnapshotChoice, kind: String) {
@@ -520,7 +662,7 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
     private fun resave(run: ActiveRun, saved: Run) {
         val i = runs.indexOfFirst { it === saved }
         if (i < 0) return
-        val updated = saved.copy(snapshots = run.snapshots.map { stored(saved.id, it) })
+        val updated = saved.copy(snapshots = run.snapshots.map { stored(saved.id, it) }).withPhoneLog(run.phoneLog)
         runs[i] = updated
         run.saved = updated
         writeReports()
@@ -538,8 +680,9 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         range.start(t)
     }
 
-    init {
-        connect(transportOption)
+    /** Sets the reader to use at start without connecting (settings). */
+    internal fun chooseTransport(id: String) {
+        platform.transports.firstOrNull { it.id == id }?.let { transportOption = it }
     }
 
     fun connect(option: TransportOption = transportOption) {
@@ -598,6 +741,7 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         run.mode = mode
         run.runner = runner
         active = run
+        startLog(run)
         tapJob?.cancel()
         if (platform.camera != null) tapJob = scope.launch { collectTaps(run) }
         if (t is FakeTransport) run.demoJob = scope.launch { drivePhone(t, runner) }
@@ -605,7 +749,10 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         run.stepJob = scope.launch {
             var seen = 0
             runner.recorder.events.collect { list ->
-                list.drop(seen).forEach { e -> stepLabel(e.event)?.let(run.onStep) }
+                list.drop(seen).forEach { e ->
+                    stepLabel(e.event)?.let(run.onStep)
+                    (e.event as? TraceEvent.Lift)?.takeIf { it.result in PHONE_LEFT }?.let { afterLift(run) }
+                }
                 seen = list.size
             }
         }
@@ -622,6 +769,8 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
             run.stepJob?.cancel()
             run.finishedAt = now()
             run.result = result
+            if (run.logStart != null) run.logJob = scope.launch { delay(LOG_MAX_AFTER_MS); finishLog(run) }
+            if (result.status != RunStatus.CANCELLED) afterRunLift(run, t, result.events)
             if (snapshotAtEnd && snapshotChoice.any && result.status != RunStatus.CANCELLED) {
                 // The wallet shows its result only after the lift; give it a moment before the phone screenshot.
                 if (snapshotChoice.phone) delay(1500)
@@ -738,6 +887,11 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         runs += assembled
         run.saved = assembled
         writeReports()
+        // The test is finished: the phone log stops now and is saved with the run.
+        if (run.logStart != null) {
+            run.logJob?.cancel()
+            scope.launch { finishLog(run) }
+        }
     }
 
     private fun assemble(run: ActiveRun, id: String): Run = RunAssembler.assemble(
@@ -749,7 +903,7 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         startedAt = run.startedAt,
         finishedAt = run.finishedAt ?: now(),
         mode = run.mode,
-    ).copy(underTest = details.underTest)
+    ).copy(underTest = details.underTest).withPhoneLog(run.phoneLog)
 
     /** Run A against run B on screen (06-ui-ux.md section 2.13), or null. */
     var comparison by mutableStateOf<RunComparison?>(null)
@@ -827,20 +981,29 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         return true
     }
 
-    /** Gives saved session [baseName] the name [title] (the file keeps its name). Returns an error. */
-    fun renameReport(baseName: String, title: String): String? {
-        val store = platform.reports ?: return "Reports are not saved on this platform"
+    /**
+     * Gives saved session [baseName] the name [title]; its folder and files are renamed to `<date-time> <title>`
+     * (07 section 4). Returns the session's name now and an error message or null.
+     */
+    fun renameReport(baseName: String, title: String): Pair<String, String?> {
+        val store = platform.reports ?: return baseName to "Reports are not saved on this platform"
         val t = title.trim()
         if (baseName == reportBaseName) {
             sessionTitle = t
-            if (runs.isNotEmpty()) writeReports()
-            return saveError
+            if (runs.isEmpty()) return baseName to null
+            val name = runCatching { store.rename(baseName, folderName(baseName, t)) }
+                .getOrElse { return baseName to "Could not rename: ${it.message ?: it}" }
+            reportBaseName = name
+            writeReports()
+            return name to saveError
         }
         return runCatching {
             val file = SessionJson.decode(store.read(baseName))
             val renamed = file.copy(session = file.session.copy(title = t))
-            store.save(baseName, SessionJson.encode(renamed), MarkdownReport.build(renamed))
-        }.exceptionOrNull()?.let { "Could not rename: ${it.message ?: it}" }
+            val name = store.rename(baseName, folderName(baseName, t))
+            store.save(name, SessionJson.encode(renamed), MarkdownReport.build(renamed))
+            name
+        }.fold({ it to null }, { baseName to "Could not rename: ${it.message ?: it}" })
     }
 
     /**
@@ -911,10 +1074,12 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
             ScenarioRef(s.id, s.number, s.title),
             RunAssembler.questions(s, outcomeDefinitions),
         ) { label ->
-            // Labels were reworded since the Python tester: "'Card error', NFC sheet dismissed..." is "'Card error' (iPhone: ...)".
+            // Labels were reworded since the Python tester and shortened since: "'Card error', NFC sheet dismissed..." and
+            // "Timeout screen shown" are now "Card error" and "Timeout".
             fun lead(l: String) = l.substringBefore(" (").substringBefore(",").lowercase().filter { it.isLetterOrDigit() }
             outcomeDefinitions.firstOrNull { it.label.equals(label, ignoreCase = true) }?.id
                 ?: outcomeDefinitions.singleOrNull { lead(it.label) == lead(label) }?.id
+                ?: outcomeDefinitions.singleOrNull { lead(label).startsWith(lead(it.label)) }?.id
         }
     }
 
@@ -950,16 +1115,34 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         )
     }
 
-    /** `yyyyMMdd-HHmmss-<tester>` (07 section 4). */
+    /** `yyyyMMdd-HHmmss-<tester>`, or `yyyyMMdd-HHmmss <title>` once named (07 section 4). */
     private fun baseName(): String {
         val t = sessionStartedAt.toLocalDateTime(TimeZone.currentSystemDefault())
         fun p(n: Int) = n.toString().padStart(2, '0')
         val stamp = "${t.year}${p(t.month.ordinal + 1)}${p(t.day)}-${p(t.hour)}${p(t.minute)}${p(t.second)}"
         val who = details.tester.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "session" }
-        return "$stamp-$who"
+        return folderName("$stamp-$who", sessionTitle)
     }
 
     private fun now(): String = clock.now().toString()
+
+    /** The folder name for a session named [title]: the date and time of [current] kept in front; [current] if no title. */
+    internal fun folderName(current: String, title: String): String {
+        val clean = title.replace(Regex("""[/\\:*?"<>|\p{Cntrl}]+"""), "-").replace(Regex("\\s+"), " ").trim().take(60).trim(' ', '.', '-')
+        if (clean.isEmpty()) return current
+        val stamp = Regex("""^\d{8}-\d{6}""").find(current)?.value
+        return if (stamp != null) "$stamp $clean" else clean
+    }
+
+    // Last, so every property above is set before kept settings are loaded.
+    init {
+        platform.settings?.let { s ->
+            val kept = TesterSettings(s)
+            kept.load(this)
+            scope.launch { kept.keepUpdated(this@TesterController) }
+        }
+        connect(transportOption)
+    }
 }
 
 /** One run on screen: live while [result] is null, then waiting for the tester's answers. */
@@ -973,6 +1156,17 @@ class ActiveRun(
     lateinit var runner: ScenarioRunner
     internal var job: Job? = null
     internal var demoJob: Job? = null
+    internal var liftJob: Job? = null
+
+    /** The phone log recording, while it runs (until 10 s after the run ends). */
+    internal var logStart by mutableStateOf<Deferred<Pair<ConnectedPhone, PhoneLogRecording>?>?>(null)
+    internal var logJob: Job? = null
+
+    /** Wallet and NFC lines of the phone log, once the recording has stopped. */
+    var phoneLog by mutableStateOf<PhoneLog?>(null)
+        internal set
+
+    val logRecording: Boolean get() = logStart != null
 
     var result by mutableStateOf<RunResult?>(null)
         internal set
@@ -1112,3 +1306,13 @@ class ManualSession {
         session = null
     }
 }
+
+/** How long to wait, after a run without a lift item, for the tester to lift the phone. */
+private val LIFT_WATCH = 60.seconds
+
+/** The phone log goes on this long after a run ends: the wallet ends its transaction about 5 s after the phone leaves. */
+/** The phone log records until the run is saved or the next run starts; at most this long after the run ends. */
+private const val LOG_MAX_AFTER_MS = 5 * 60_000L
+
+/** Lift results where the phone really left the reader. */
+private val PHONE_LEFT = setOf(LiftResult.GONE, LiftResult.LEFT_WHILE_SENDING)

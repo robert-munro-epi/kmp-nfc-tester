@@ -15,6 +15,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -40,7 +41,13 @@ class PcscTransportTest {
         var onTransmit: (ByteArray) -> ByteArray = { byteArrayOf(0x90.toByte(), 0x00) }
         var onControl: (ByteArray) -> ByteArray = { throw PcscCardGone("SCardControl refused") }
         override fun readerNames() = names
-        override fun connect(reader: String) = if (present && reader in names) FakeCard(this) else null
+        var hang: java.util.concurrent.CountDownLatch? = null
+        var resets = 0
+        override fun connect(reader: String): PcscCard? {
+            hang?.await()
+            return if (present && reader in names) FakeCard(this) else null
+        }
+        override fun reset() { resets++ }
         override fun isCardPresent(reader: String) = present
     }
 
@@ -150,6 +157,17 @@ class PcscTransportTest {
         api.present = false
         assertEquals(RemovalResult.GONE, t.awaitRemoval(5.seconds))
         assertTrue(api.sent.isEmpty())
+    }
+
+    @Test
+    fun aHungPcscCallEndsWithReaderMissingAndTheNextCallWorks() = runTest {
+        val api = FakeApi(listOf("ACS ACR122U PICC Interface")).apply { present = true; hang = java.util.concurrent.CountDownLatch(1) }
+        val t = PcscTransport(api, dispatcher = StandardTestDispatcher(testScheduler), timeSource = testScheduler.timeSource, callTimeout = 200.milliseconds)
+        val e = assertFailsWith<ReaderMissing> { t.awaitCard(5.seconds) }
+        assertTrue("stopped responding" in e.message!!)
+        api.hang = null
+        assertNotNull(t.awaitCard(5.seconds))
+        assertEquals(1, api.resets)
     }
 
     @Test

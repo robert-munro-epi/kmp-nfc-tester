@@ -70,6 +70,8 @@ data class Run(
     val snapshots: List<Snapshot> = emptyList(),
     /** Phone, app build and environment under test when the run was saved; null in older sessions (use the session's). */
     val underTest: UnderTest? = null,
+    /** Wallet and NFC lines from the log of the phone under test during the run (07-trace-and-reports.md section 2.3). */
+    val phoneLog: PhoneLog? = null,
 )
 
 /** What a run tested (07-trace-and-reports.md section 2): kept per run so runs from different phones or builds compare. */
@@ -107,7 +109,10 @@ fun Run.underTestOr(session: SessionInfo?): UnderTest = underTest ?: session?.le
 data class Snapshot(
     val number: Int,
     val at: String,
-    /** "manual", "step" (at a scenario item), "result" (taken when the run ended) or "camera" (tapped on the camera phone). */
+    /**
+     * "manual", "step" (at a scenario item), "result" (taken when the run ended), "lift" (a few seconds after the
+     * phone left the reader) or "camera" (tapped on the camera phone).
+     */
     val kind: String,
     /** Number of trace events recorded when it was taken. */
     val eventCount: Int,
@@ -131,6 +136,7 @@ data class Snapshot(
         get() = when (kind) {
             "result" -> "end of run"
             "step" -> "step"
+            "lift" -> "after the lift"
             "camera" -> "tapped on the camera phone"
             else -> "taken by the tester"
         }

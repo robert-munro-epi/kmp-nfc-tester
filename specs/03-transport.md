@@ -122,6 +122,8 @@ Model specific behaviour lives in a `ReaderProfile` (name match, field control m
 - Some JDKs need `-Dsun.security.smartcardio.library=/System/Library/Frameworks/PCSC.framework/Versions/Current/PCSC`. Set it in the desktop launcher.
 - `waitForCardPresent` / `waitForCardAbsent` behaviour and the "card reset" handling differ between JDK versions. Phase 1 starts with a spike to confirm the rules in 3.2 with the target JDK (bundled runtime, fixed version). If it blocks us, switch to jnasmartcardio (JNA, same API).
 - All PC/SC calls run on one thread (see 02-architecture.md).
+- Each PC/SC call has a 10 s timeout. The macOS smart card service (`ctkpcscd`) can crash (seen 2026-12-17: an assertion in `TKSmartCard endSessionWithReply`), after which calls block for ever. On a timeout the transport abandons the call thread, renews the PC/SC context and throws `ReaderMissing` ("The reader stopped responding..."), so the run ends as a reader problem and Reconnect works without restarting the app. The JDK keeps one static context (`PCSCTerminals.contextId`); renewing it needs `--add-opens java.smartcardio/sun.security.smartcardio=ALL-UNNAMED` (desktop `jvmArgs`).
+- `close()` disconnects on the call thread, never on the caller's (UI) thread.
 
 ### 3.6 Spike results (ACR122U, Android phone, JDK 17, macOS)
 Run with `./gradlew :transport:pcsc:spike --console=plain`. Results from 2026-12-10 with an Android phone running the wallet (HCE). The iPhone is not tested yet: run the spike again with one, since iOS ends its NFC session on its own rules (about 3 s of silence in the Python tool's notes).
