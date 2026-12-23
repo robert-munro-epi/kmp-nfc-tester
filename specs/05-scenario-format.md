@@ -212,6 +212,21 @@ Warnings (can be saved):
 | `field_off` | FIELD_CONTROL, required |
 | `send_until_lift` | TRANSMIT |
 
+## 10. Sequences (built in the app, not a file)
+
+A sequence runs several scenarios one after another as one run (06-ui-ux.md section 2.18). The app joins them into one scenario (`ScenarioSequence.compose`), which passes the same validation:
+
+- id `sequence-<numbers>` (for example `sequence-11-00`), number 100, title `Sequence: 11 → 00`, tag `sequence`.
+- Flow: each part's flow in order. Between parts, a `wait` of the gap (default 200 ms; label "Gap before <part>", message "Next: <part> (n of N)"), or a `message` when the gap is 0.
+- Part n's ids get the prefix `s<n>-`: tap ids, step ids, outcome ids (`s1-result`) and `ask_after`. Parameters get `s<n>_` and their references follow. Tap labels and questions start with the part's number and title. A scenario can come more than once.
+- Questions: without Auto, each part's end of run questions get `ask_after` its last tap, so they are asked before the next part starts. With Auto, or for the last part, they are asked at the end. One verdict covers all the answers.
+- Between scenarios (`SequenceJoin`): `lift` (default, the tester lifts and places the phone again), or without a lift, like an EMV Try Again outcome (Book B section 3.5), where the terminal restarts with the card still in the field: `field_off` (Field Off Request: the part's last tap gets `end: none` and a `field_off` step with `on_after_ms` = the gap as hold time; needs field control) or `same_field` (the last tap gets `end: none`, then the gap). Without a lift the questions are always asked at the end, since a pause with the phone on the reader ends its NFC session.
+- Auto skip lifts: every tap gets `end: none`, as if the tester skipped each lift, except the last tap of each scenario but the last when Between scenarios is Lift the phone (that lift is the join).
+- Terminal values: kept at scenario level when every part has the same; otherwise each part's values move into its `gpo` and `generate_ac` steps.
+- Card state (from GPO and READ RECORDs) carries over from one part to the next, as between the taps of one scenario.
+
+"Save as scenario" opens the joined scenario in the editor as a copy, to keep it as a file.
+
 ## Appendix A. Migration from the Python format
 
 ### A.1 Key mapping
@@ -399,6 +414,9 @@ Note: the Python file has `delay_configurable` but no `delay_prompt`, so the del
      {"op": "read_records", "fallback_afl": "AFL_FB", "expect": {"sw": "9000"}},
      {"op": "generate_ac", "fallback_data": "GAC_FB", "expect": {"sw": "9000"}}]}]}
 ```
+
+**09 transaction-timeout** (unconfirmed, made for Android; the iOS silence warning is expected)
+Valid start (SELECT PPSE, SELECT AID CB) so the wallet starts a transaction, then `delay_before_ms: "${hold_ms}"` (parameter, default 60000, 1000 to 300000, `critical_delay`) with the phone kept on the reader, then one SELECT AID CB to see whether the wallet still answers, then the lift. GPO is never sent: the Android wallet completes at GPO. Expected: `timeout`. See `scenarios/transaction-timeout.scenario.json`.
 Kept as in Python: both questions are asked after the run. `ask_after` now exists (section 7.1), but asking the tap 2 question right after tap 2 would add tester time inside the timed window, so this scenario does not use it.
 
 The migration is kept as an automated test (`core/scenario` `PythonMigrationTest`): migrating each Python file must give the same structure as the committed `scenarios/<id>.scenario.json`. Texts (summary, notes, instructions, labels, messages, prompts, questions) and outcome ids were edited by hand after the migration, so the test ignores them.

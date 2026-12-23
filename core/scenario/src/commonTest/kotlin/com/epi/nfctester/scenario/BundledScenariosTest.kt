@@ -17,9 +17,11 @@ class BundledScenariosTest {
 
     @Test
     fun allLoadAndValidateWithoutFindings() {
-        assertEquals((0..8).toList() + listOf(10, 11), scenarios.map { it.number }.sorted())
+        assertEquals((0..11).toList(), scenarios.map { it.number }.sorted())
         scenarios.forEach { s ->
-            assertEquals(emptyList(), ScenarioValidator.validate(s, outcomes, scenarios), s.id)
+            // The Android timeout scenario keeps the phone silent on purpose; the iOS silence warning is expected.
+            val expected = if (s.id == "transaction-timeout") listOf(1) else emptyList()
+            assertEquals(expected, ScenarioValidator.validate(s, outcomes, scenarios).map { it.rule }, s.id)
         }
     }
 

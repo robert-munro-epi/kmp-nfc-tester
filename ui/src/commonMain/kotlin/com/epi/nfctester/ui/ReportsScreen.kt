@@ -287,6 +287,7 @@ private fun SessionView(
             }
             TopBarContent(
                 onBack = onBack,
+                pageText = { file?.runs?.joinToString("\n") { runPageText(it) }.orEmpty() },
                 actions = listActions + listOfNotNull(
                     BarAction(store.revealLabel, icon = BarIcons.Share.takeIf { store.revealLabel == "Share" }) { store.reveal(session.name) }.takeIf { store.canReveal },
                     file?.let {
@@ -338,7 +339,7 @@ private fun SessionView(
             CompareDialog(controller, side) { comparing = false }
         }
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(run.scenario.title, style = MaterialTheme.typography.titleMedium)
+            Text("${run.scenario.number.toString().padStart(2, '0')}  ${run.scenario.title}", style = MaterialTheme.typography.titleMedium)
             var editUnderTest by remember(session.name) { mutableStateOf(false) }
             val underTest = run.underTestOr(file.session)
             val runLabel = "${runIndex.coerceIn(0, file.runs.lastIndex) + 1}: ${run.scenario.number.toString().padStart(2, '0')} ${run.verdict.text}"
@@ -404,7 +405,10 @@ private fun verdictColor(v: Verdict) = when (v) {
 internal fun ConsoleScreen(controller: TesterController) {
     val events by controller.manual.recorder.events.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        TopBarContent(actions = listOf(BarAction("Clear", icon = BarIcons.Delete, enabled = events.isNotEmpty()) { controller.manual.clear() }))
+        TopBarContent(
+            actions = listOf(BarAction("Clear", icon = BarIcons.Delete, enabled = events.isNotEmpty()) { controller.manual.clear() }),
+            pageText = { eventsPageText(events) },
+        )
         Text(
             if (controller.transport == null) "Connect a reader first (device chip at the top)." else "Hold a phone or card on the reader, then send commands.",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),

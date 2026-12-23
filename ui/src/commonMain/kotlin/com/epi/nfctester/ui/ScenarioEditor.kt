@@ -101,6 +101,7 @@ internal fun ScenarioEditor(controller: TesterController, e: EditorState) {
         var showForm by remember(e) { mutableStateOf(false) }
         TopBarContent(
             onBack = if (!wide && showForm) ({ showForm = false }) else close,
+            pageText = { scenarioPageText(e.draft) },
             actions = listOfNotNull(
                 BarAction("Save", enabled = store != null && e.dirty && e.jsonError == null, primary = true, icon = BarIcons.Save) { controller.saveEditor() },
                 BarAction("Run draft", enabled = e.jsonError == null && errors.isEmpty() && !controller.running, icon = BarIcons.Play) { e.starting = true },

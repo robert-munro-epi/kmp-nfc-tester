@@ -134,6 +134,9 @@ interface PhoneLogRecording {
 
     /** Stops and returns the lines kept since the start, oldest first. Throws [SnapshotException] if they could not be read. */
     suspend fun stop(): List<RawLogLine>
+
+    /** The lines kept so far, while it records (shown live). */
+    fun peek(): List<RawLogLine> = emptyList()
 }
 
 /** A log line, [atMillis] on this computer's clock (the phone clock corrected where it can be measured). */

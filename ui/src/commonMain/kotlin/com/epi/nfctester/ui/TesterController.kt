@@ -17,6 +17,8 @@ import com.epi.nfctester.scenario.LoadResult
 import com.epi.nfctester.scenario.Scenario
 import com.epi.nfctester.scenario.ScenarioLoader
 import com.epi.nfctester.scenario.ScenarioOutcome
+import com.epi.nfctester.scenario.ScenarioSequence
+import com.epi.nfctester.scenario.SequenceJoin
 import com.epi.nfctester.scenario.ScenarioStatus
 import com.epi.nfctester.scenario.ScenarioValidator
 import com.epi.nfctester.scenario.Step
@@ -24,6 +26,7 @@ import com.epi.nfctester.scenario.StepOp
 import com.epi.nfctester.scenario.TapItem
 import com.epi.nfctester.scenario.ValidationIssue
 import com.epi.nfctester.scenario.errors
+import com.epi.nfctester.scenario.requiredCapabilities
 import com.epi.nfctester.scenario.run.PauseDecision
 import com.epi.nfctester.scenario.run.PausedCommand
 import com.epi.nfctester.scenario.run.RunAssembler
@@ -60,11 +63,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonPrimitive
@@ -98,6 +103,66 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
     fun reloadScenarios() {
         catalog = ScenarioCatalog.load(platform, platform.scenarios)
     }
+
+    // Sequence: several scenarios run one after another as one run (06-ui-ux.md section 2.18).
+
+    /** The sequence built in the sequence dialog, listed first in Scenarios; null until one is built. */
+    var sequence by mutableStateOf<CatalogEntry.Valid?>(null)
+        private set
+
+    /** Scenario ids of [sequence] in order (repeats allowed), the gap between them and whether questions wait for the end. */
+    var sequenceParts by mutableStateOf<List<String>>(emptyList())
+        private set
+    var sequenceGapMs by mutableStateOf(200L)
+        private set
+    var sequenceAuto by mutableStateOf(false)
+        private set
+    var sequenceJoin by mutableStateOf(SequenceJoin.LIFT)
+        private set
+    var sequenceSkipLifts by mutableStateOf(false)
+        private set
+
+    /** The sequence dialog is open. */
+    var sequenceDialog by mutableStateOf(false)
+
+    /**
+     * Builds [sequence] from catalog scenario ids; [auto]: no questions between the scenarios; [join]: how one
+     * scenario hands over to the next; [skipLifts]: no tap waits for the lift.
+     */
+    fun buildSequence(
+        ids: List<String>,
+        gapMs: Long,
+        auto: Boolean,
+        join: SequenceJoin = SequenceJoin.LIFT,
+        skipLifts: Boolean = false,
+    ): CatalogEntry.Valid? {
+        val valid = catalog.filterIsInstance<CatalogEntry.Valid>()
+        val parts = ids.mapNotNull { id -> valid.firstOrNull { it.scenario.id == id }?.scenario }
+        if (parts.isEmpty() || gapMs < 0) return null
+        val s = ScenarioSequence.compose(parts, gapMs, askBetween = !auto, join = join, skipLifts = skipLifts)
+        sequenceParts = parts.map { it.id }
+        sequenceGapMs = gapMs
+        sequenceAuto = auto
+        sequenceJoin = join
+        sequenceSkipLifts = skipLifts
+        return CatalogEntry.Valid(
+            SEQUENCE_ENTRY,
+            s,
+            ScenarioValidator.validate(s, outcomeDefinitions, valid.map { it.scenario }, platform.capabilities),
+            s.requiredCapabilities(),
+        ).also { sequence = it }
+    }
+
+    /** Removes [sequence] from Scenarios; the dialog starts empty next time. Not while the sequence runs. */
+    fun clearSequence() {
+        val seq = sequence ?: return
+        if (running && active?.scenario?.id == seq.scenario.id) return
+        sequence = null
+        sequenceParts = emptyList()
+    }
+
+    /** The sequence (when built) then the catalog, as listed in Scenarios. */
+    val entries: List<CatalogEntry> get() = listOfNotNull(sequence) + catalog
 
     // Scenario editor (06-ui-ux.md section 2.8).
 
@@ -294,6 +359,9 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
 
     /** Console history, newest last. */
     val history = mutableStateListOf<String>()
+
+    /** Glossary terms opened last, newest first (kept between starts). */
+    val glossaryRecent = mutableStateListOf<String>()
     var consoleBusy by mutableStateOf(false)
         private set
     var consoleError by mutableStateOf<String?>(null)
@@ -451,6 +519,22 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
                 null
             }
         }
+        val start = run.logStart
+        scope.launch {
+            val (phone, recording) = start?.await() ?: return@launch
+            while (run.logStart === start) {
+                val live = withContext(Dispatchers.Default) { PhoneLog(phone.text, recording.source, kept(run, recording.peek())) }
+                // finishLog may have set the final log meanwhile: only show the live one while recording.
+                if (run.logStart !== start) break
+                run.phoneLog = live
+                delay(LOG_LIVE_MS)
+            }
+        }
+    }
+
+    private fun kept(run: ActiveRun, raw: List<RawLogLine>): List<PhoneLogLine> {
+        val runStart = Instant.parse(run.startedAt).toEpochMilliseconds()
+        return WalletLog.keep(raw.map { PhoneLogLine((it.atMillis - runStart).toDouble(), it.tag, it.text, it.level) })
     }
 
     /** Stops the phone log of [run] and keeps its lines with the run (saved again if it was saved). */
@@ -459,10 +543,8 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         run.logStart = null
         if (logging === run) logging = null
         val (phone, recording) = start.await() ?: return run.saved.let { saved -> if (saved != null) resave(run, saved) }
-        val runStart = Instant.parse(run.startedAt).toEpochMilliseconds()
         run.phoneLog = try {
-            val lines = WalletLog.keep(recording.stop().map { PhoneLogLine((it.atMillis - runStart).toDouble(), it.tag, it.text, it.level) })
-            PhoneLog(phone.text, recording.source, lines)
+            PhoneLog(phone.text, recording.source, kept(run, recording.stop()))
         } catch (e: SnapshotException) {
             PhoneLog(phone.text, recording.source, problems = listOf("Phone log: ${e.message}"))
         }
@@ -860,7 +942,9 @@ class TesterController(val platform: PlatformInfo, private val scope: CoroutineS
         val run = active ?: return
         if (running) return
         active = null
-        start(run.scenario, run.parameters, run.draft)
+        // A sequence updated since this run (same parts, other options) runs as updated.
+        val scenario = sequence?.scenario?.takeIf { it.id == run.scenario.id && ScenarioSequence.TAG in run.scenario.tags } ?: run.scenario
+        start(scenario, run.parameters, run.draft)
     }
 
     /** Stops the run in progress, drops it and starts the same scenario again. */
@@ -1313,6 +1397,7 @@ private val LIFT_WATCH = 60.seconds
 /** The phone log goes on this long after a run ends: the wallet ends its transaction about 5 s after the phone leaves. */
 /** The phone log records until the run is saved or the next run starts; at most this long after the run ends. */
 private const val LOG_MAX_AFTER_MS = 5 * 60_000L
+private const val LOG_LIVE_MS = 1_000L
 
 /** Lift results where the phone really left the reader. */
 private val PHONE_LEFT = setOf(LiftResult.GONE, LiftResult.LEFT_WHILE_SENDING)

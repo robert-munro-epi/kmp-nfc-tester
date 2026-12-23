@@ -59,6 +59,9 @@ object ScenarioCatalog {
     const val SUFFIX = ".scenario.json"
 }
 
+/** File name of the built sequence's entry in Scenarios (not a file: sequences live in the session). */
+internal const val SEQUENCE_ENTRY = "(sequence)"
+
 /** Capabilities the scenario needs that [transport] lacks (03-transport.md section 2). */
 internal fun CatalogEntry.Valid.missingCapabilities(transport: com.epi.nfctester.transport.NfcTransport?) =
     if (transport == null) emptyList() else capabilities.filter { it.capability !in transport.capabilities }

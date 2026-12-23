@@ -78,6 +78,8 @@ class DesktopPhoneLogs : PhoneLogs {
             }
         }
 
+        override fun peek(): List<RawLogLine> = synchronized(lines) { lines.toList() }
+
         override suspend fun stop(): List<RawLogLine> = withContext(Dispatchers.IO) {
             val exited = !process.isAlive
             process.destroy()
@@ -116,6 +118,8 @@ class DesktopPhoneLogs : PhoneLogs {
                 }
             }
         }
+
+        override fun peek(): List<RawLogLine> = synchronized(lines) { lines.toList() }
 
         override suspend fun stop(): List<RawLogLine> = withContext(Dispatchers.IO) {
             val exited = !process.isAlive

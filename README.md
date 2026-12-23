@@ -72,6 +72,8 @@ Tests:
 4. Answer what the app showed, then Save to report. The verdict (PASS, FAIL, INCONCLUSIVE) comes from the expected outcome in the scenario.
 5. Reports: one folder per session in `reports/`, with JSON, Markdown and snapshots; compare runs side by side, export a masked copy to share.
 
+To run several scenarios back to back as one run (for example a retry: 11 then 00), use Sequence ▾ > New sequence... in the Scenarios top bar (Clear sequence removes it).
+
 Scenarios are JSON files in `scenarios/` and can be edited in the app (pencil icon).
 
 ## Project layout

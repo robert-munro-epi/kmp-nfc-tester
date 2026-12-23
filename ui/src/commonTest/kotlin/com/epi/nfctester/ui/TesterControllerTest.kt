@@ -8,6 +8,7 @@ import com.epi.nfctester.scenario.BundledScenarios
 import com.epi.nfctester.scenario.LoadResult
 import com.epi.nfctester.scenario.ScenarioOutcome
 import com.epi.nfctester.trace.RunStatus
+import com.epi.nfctester.trace.TraceEvent
 import com.epi.nfctester.trace.MarkdownReport
 import com.epi.nfctester.trace.SessionJson
 import com.epi.nfctester.trace.UnderTest
@@ -63,6 +64,44 @@ class TesterControllerTest {
         assertTrue(json.key.endsWith("-rob-m.nfcsession.json"), json.key)
         assertEquals("Rob M", SessionJson.decode(json.value).session.tester)
         assertTrue(store.files.values.any { "| PASS |" in it || "PASS" in it })
+    }
+
+    @Test
+    fun aSequenceRunsAsOneRunAndAsksBetweenItsScenarios() = runTest {
+        val controller = TesterController(PlatformInfo.DESKTOP.copy(reports = MemoryStore()), backgroundScope)
+        testScheduler.advanceUntilIdle()
+        val entry = assertNotNull(controller.buildSequence(listOf("happy-path", "happy-path"), 200, auto = false))
+        assertEquals(SEQUENCE_ENTRY, controller.entries.first().fileName)
+        assertTrue(entry.issues.none { it.severity == com.epi.nfctester.scenario.Severity.ERROR }, entry.issues.toString())
+
+        controller.start(entry.scenario, emptyMap())
+        val run = assertNotNull(controller.active)
+        while (run.asking == null) kotlinx.coroutines.delay(50)
+        assertEquals("s1-tap1", run.asking?.tap)
+        run.continueAfterQuestions() // Answer later
+        run.job!!.join()
+
+        assertEquals(RunStatus.COMPLETED, run.result?.status)
+        assertEquals(2, run.result!!.events.count { it.event is TraceEvent.TapStarted })
+        assertEquals(listOf("s1-result", "s2-result"), run.relevant.map { run.answers[it].id })
+        controller.answer(run, 0, "success")
+        controller.answer(run, 1, "success")
+        controller.save(run)
+        assertEquals(Verdict.PASS, run.saved?.verdict)
+    }
+
+    @Test
+    fun runAgainRunsTheSequenceAsUpdated() = runTest {
+        val controller = TesterController(PlatformInfo.DESKTOP.copy(reports = MemoryStore()), backgroundScope)
+        testScheduler.advanceUntilIdle()
+        val first = assertNotNull(controller.buildSequence(listOf("happy-path", "happy-path"), 200, auto = true))
+        controller.start(first.scenario, emptyMap())
+        controller.active!!.job!!.join()
+
+        val updated = assertNotNull(controller.buildSequence(listOf("happy-path", "happy-path"), 900, auto = true))
+        controller.runAgain()
+        assertEquals(updated.scenario, controller.active?.scenario)
+        controller.stop()
     }
 
     @Test

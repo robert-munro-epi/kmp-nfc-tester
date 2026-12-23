@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
@@ -120,7 +122,6 @@ private enum class Section(val label: String, val short: String, val glyph: Stri
     CHECK("Hardware check", "Check", "\u2713"),
     CONSOLE("Console", "Console", ">_"),
     REPORTS("Reports", "Reports", "\u2630"),
-    GLOSSARY("Glossary", "Terms", "Aa"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,8 +131,9 @@ private fun MainScreen(controller: TesterController) {
     var section by rememberSaveable { mutableStateOf(Section.SCENARIOS) }
     var readerOpen by remember { mutableStateOf(false) }
     var sessionOpen by remember { mutableStateOf(false) }
+    var glossaryOpen by remember { mutableStateOf(false) }
     var scenario by rememberSaveable { mutableStateOf<String?>(null) }
-    val entries = controller.catalog
+    val entries = controller.entries
 
     if (readerOpen) ReaderDialog(controller) { readerOpen = false }
     if (sessionOpen) SessionDetailsDialog(controller) { sessionOpen = false }
@@ -155,7 +157,10 @@ private fun MainScreen(controller: TesterController) {
                                 }
                             },
                             title = {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Phones: the open glossary search takes the whole bar.
+                                if (compact && glossaryOpen) {
+                                    GlossarySearch(controller.glossaryRecent, { content?.pageText?.invoke().orEmpty() }, true, { glossaryOpen = it }, compact = true)
+                                } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         if (compact) section.label else "NFC Payment Tester  \u00B7  ${platform.name}",
                                         maxLines = 1,
@@ -178,7 +183,12 @@ private fun MainScreen(controller: TesterController) {
                                     }
                                 }
                             },
-                            actions = { BarActions(content?.actions.orEmpty(), compact) },
+                            actions = {
+                                if (!(compact && glossaryOpen)) {
+                                    GlossarySearch(controller.glossaryRecent, { content?.pageText?.invoke().orEmpty() }, glossaryOpen, { glossaryOpen = it }, compact = compact)
+                                    BarActions(content?.actions.orEmpty(), compact)
+                                }
+                            },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
@@ -219,7 +229,6 @@ private fun MainScreen(controller: TesterController) {
                             Section.CHECK -> HardwareCheckScreen(controller)
                             Section.CONSOLE -> ConsoleScreen(controller)
                             Section.REPORTS -> ReportsScreen(controller)
-                            Section.GLOSSARY -> GlossaryScreen()
                         }
                     }
                 }
@@ -240,7 +249,7 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
     val leading = if (compact && actions.any { it.groupStart }) actions.takeWhile { !it.groupStart } else emptyList()
     val main = actions - leading.toSet()
     val shown = if (compact) {
-        val icons = main.filter { it.icon != null }.sortedBy { if (it.primary) 0 else 1 }
+        val icons = main.filter { it.icon != null && !it.menuOnly }.sortedBy { if (it.primary) 0 else 1 }
         val fit = (if (icons.size == main.size && leading.isEmpty() && icons.size <= PHONE_SLOTS) icons else icons.take(PHONE_SLOTS - 1)).toSet()
         main.filter { it in fit }
     } else {
@@ -250,7 +259,9 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
     val overflow = rest + leading
     shown.forEachIndexed { i, a ->
         if (a.groupStart && i > 0 && !compact) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
-        if (a.icon != null && a.menu.isNotEmpty()) {
+        if (a.menuOnly) {
+            BarMenuButton(a)
+        } else if (a.icon != null && a.menu.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BarIconButton(a.label, a.icon, a.enabled, tint = if (a.primary && a.enabled) MaterialTheme.colorScheme.primary else null, onClick = a.onClick)
                 var open by remember { mutableStateOf(false) }
@@ -276,13 +287,18 @@ private fun BarActions(actions: List<BarAction>, compact: Boolean) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 overflow.forEachIndexed { i, a ->
                     if (i > 0 && a === leading.firstOrNull()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    DropdownMenuItem(
-                        text = { Text(a.label) },
-                        leadingIcon = a.icon?.let { { Icon(it, contentDescription = null) } },
-                        enabled = a.enabled,
-                        onClick = { open = false; a.onClick() },
-                    )
-                    if (a.menu.isNotEmpty()) BarMenuItems(a.menu) { open = false }
+                    if (a.menuOnly) {
+                        if (i > 0 && a !== leading.firstOrNull()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        BarMenuItems(listOf(BarMenuItem.header(a.label)) + a.menu) { open = false }
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(a.label) },
+                            leadingIcon = a.icon?.let { { Icon(it, contentDescription = null) } },
+                            enabled = a.enabled,
+                            onClick = { open = false; a.onClick() },
+                        )
+                        if (a.menu.isNotEmpty()) BarMenuItems(a.menu) { open = false }
+                    }
                 }
             }
         }
@@ -304,13 +320,28 @@ private fun BarMenuItems(items: List<BarMenuItem>, close: () -> Unit) {
         }
         DropdownMenuItem(
             text = { Text(item.label) },
-            leadingIcon = item.checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null) } },
+            leadingIcon = item.checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null) } }
+                ?: item.icon?.let { { Icon(it, contentDescription = null) } },
             enabled = item.enabled,
             onClick = {
                 if (item.checked == null) close()
                 item.onClick()
             },
         )
+    }
+}
+
+/** A top menu (Scenario, Sequence): label and a dropdown arrow, opening [BarAction.menu]. */
+@Composable
+private fun BarMenuButton(a: BarAction) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, enabled = a.enabled) {
+            a.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+            Text(a.label)
+            Icon(BarIcons.DropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { BarMenuItems(a.menu) { open = false } }
     }
 }
 
@@ -343,11 +374,37 @@ private fun ScenarioScreen(controller: TesterController, entries: List<CatalogEn
             confirmButton = { MainButton("OK", onClick = { importError = null }) },
         )
     }
-    val listActions = listOfNotNull(
-        BarAction("New scenario", icon = BarIcons.Add, onClick = controller::newScenario),
-        controller.platform.scenarios?.let { BarAction("Import scenario", icon = BarIcons.Import) { scope.launch { importError = controller.importScenario() } } },
-    )
+    if (controller.sequenceDialog) SequenceDialog(controller, onDismiss = { controller.sequenceDialog = false }) { onSelect(SEQUENCE_ENTRY) }
+    var deleting by remember { mutableStateOf<CatalogEntry.Valid?>(null) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    deleting?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${entry.fileName}?") },
+            text = { Text("The scenario file is removed from ${controller.platform.scenarios?.location}. Saved reports keep their copy.") },
+            confirmButton = { DangerButton("Delete", onClick = { deleting = null; deleteError = controller.deleteScenario(entry) }) },
+            dismissButton = { QuietButton("Cancel", onClick = { deleting = null }) },
+        )
+    }
+    deleteError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { deleteError = null },
+            title = { Text("Cannot delete") },
+            text = { Text(msg) },
+            confirmButton = { MainButton("OK", onClick = { deleteError = null }) },
+        )
+    }
     val current = entries.firstOrNull { it.fileName == selected }
+    val listActions = topMenus(
+        controller,
+        current as? CatalogEntry.Valid,
+        onImport = { scope.launch { importError = controller.importScenario() } },
+        onDelete = { deleting = it },
+        onClearSequence = {
+            if (selected == SEQUENCE_ENTRY) onSelect(null)
+            controller.clearSequence()
+        },
+    )
     val next = current?.let { c -> entries.getOrNull(entries.indexOf(c) + 1) }
     val onNext = next?.let { n ->
         {
@@ -363,15 +420,15 @@ private fun ScenarioScreen(controller: TesterController, entries: List<CatalogEn
                     if (current != null) {
                         EntryDetail(controller, current, onBack = null, onNext, listActions)
                     } else {
-                        TopBarContent(actions = listActions)
+                        TopBarContent(actions = listActions, pageText = { catalogPageText(entries) })
                         Hint("Pick a scenario")
                     }
                 }
             }
         } else if (current != null) {
-            EntryDetail(controller, current, onBack = { onSelect(null) }, onNext)
+            EntryDetail(controller, current, onBack = { onSelect(null) }, onNext, listActions)
         } else {
-            TopBarContent(actions = listActions)
+            TopBarContent(actions = listActions, pageText = { catalogPageText(entries) })
             ScenarioList(controller, entries, selected, Modifier.fillMaxSize()) { onSelect(it) }
         }
     }
@@ -395,7 +452,9 @@ private fun ScenarioList(controller: TesterController, entries: List<CatalogEntr
                 is CatalogEntry.Valid -> ListItem(
                     colors = colors,
                     modifier = Modifier.clickable { onSelect(entry.fileName) },
-                    leadingContent = { Text(entry.scenario.number.toString().padStart(2, '0'), fontFamily = FontFamily.Monospace) },
+                    leadingContent = {
+                        Text(if (entry.fileName == SEQUENCE_ENTRY) "SEQ" else entry.scenario.number.toString().padStart(2, '0'), fontFamily = FontFamily.Monospace)
+                    },
                     headlineContent = { Text(entry.scenario.title) },
                     supportingContent = { Text(listOfNotNull(entry.scenario.status.label, entry.findingSummary()).joinToString("  ·  ")) },
                     trailingContent = { ScenarioBadges(controller, entry) },
@@ -460,26 +519,63 @@ private fun ValidationBadge(entry: CatalogEntry.Valid) {
 internal val OK_COLOR = Color(0xFF2E7D32)
 internal val WARNING_COLOR = Color(0xFFB26A00)
 
-private fun editActions(controller: TesterController, entry: CatalogEntry.Valid) = if (entry.editable) {
-    listOf(
-        BarAction("Edit scenario", icon = BarIcons.Edit) { controller.editScenario(entry) },
-        BarAction("Duplicate scenario", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) },
+private fun catalogPageText(entries: List<CatalogEntry>) =
+    entries.filterIsInstance<CatalogEntry.Valid>().joinToString("\n") { it.scenario.title + "\n" + it.scenario.summary }
+
+/**
+ * The Scenario and Sequence top menus (06-ui-ux.md section 1.2): adding scenarios, then what applies to [entry];
+ * building, editing, saving and clearing the sequence.
+ */
+private fun topMenus(
+    controller: TesterController,
+    entry: CatalogEntry.Valid?,
+    onImport: () -> Unit,
+    onDelete: (CatalogEntry.Valid) -> Unit,
+    onClearSequence: () -> Unit,
+): List<BarAction> {
+    val scenario = entry?.takeIf { it.fileName != SEQUENCE_ENTRY }
+    val scenarioItems = buildList {
+        add(BarMenuItem("New scenario", icon = BarIcons.Add, onClick = controller::newScenario))
+        if (controller.platform.scenarios != null) add(BarMenuItem("Import scenario...", icon = BarIcons.Import, onClick = onImport))
+        if (scenario != null) {
+            add(BarMenuItem.header("${scenario.scenario.number.toString().padStart(2, '0')} ${scenario.scenario.title}"))
+            if (scenario.editable) {
+                add(BarMenuItem("Edit scenario", icon = BarIcons.Edit) { controller.editScenario(scenario) })
+                add(BarMenuItem("Duplicate scenario", icon = BarIcons.Copy) { controller.duplicateScenario(scenario.scenario) })
+                add(BarMenuItem("Delete scenario...", icon = BarIcons.Delete) { onDelete(scenario) })
+            } else {
+                add(BarMenuItem("Duplicate to edit", icon = BarIcons.Copy) { controller.duplicateScenario(scenario.scenario) })
+            }
+        }
+    }
+    val seq = controller.sequence
+    val seqRunning = seq != null && controller.running && controller.active?.scenario?.id == seq.scenario.id
+    val sequenceItems = if (seq == null) {
+        listOf(BarMenuItem("New sequence...", icon = BarIcons.Add) { controller.sequenceDialog = true })
+    } else {
+        listOf(
+            BarMenuItem("Edit sequence...", icon = BarIcons.Edit, enabled = !seqRunning) { controller.sequenceDialog = true },
+            BarMenuItem("Save as scenario", icon = BarIcons.Copy) { controller.duplicateScenario(seq.scenario) },
+            BarMenuItem("Clear sequence", icon = BarIcons.ClearAll, enabled = !seqRunning, onClick = onClearSequence),
+        )
+    }
+    return listOf(
+        BarAction("Scenario", icon = BarIcons.Scenario, menu = scenarioItems, menuOnly = true),
+        BarAction("Sequence", icon = BarIcons.Sequence, menu = sequenceItems, menuOnly = true),
     )
-} else {
-    listOf(BarAction("Duplicate to edit", icon = BarIcons.Copy) { controller.duplicateScenario(entry.scenario) })
 }
 
 @Composable
 private fun EntryDetail(controller: TesterController, entry: CatalogEntry, onBack: (() -> Unit)?, onNext: (() -> Unit)?, listActions: List<BarAction> = emptyList()) {
     val run = controller.active
     if (entry is CatalogEntry.Valid && run != null && run.scenario.id == entry.scenario.id) {
-        RunPanel(controller, run, onBack, onNext, scenarioActions = editActions(controller, entry) + listActions)
+        RunPanel(controller, run, onBack, onNext, scenarioActions = listActions)
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (entry) {
             is CatalogEntry.Broken -> {
-                TopBarContent(onBack = onBack, actions = listActions + listOfNotNull(onNext?.let { nextAction(onClick = it).startingGroup() }))
+                TopBarContent(onBack = onBack, actions = listActions + listOfNotNull(onNext?.let { nextAction(onClick = it).startingGroup() }), pageText = { entry.error })
                 Text(entry.fileName, style = MaterialTheme.typography.headlineSmall)
                 Text(entry.error, color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace)
             }
@@ -499,35 +595,14 @@ private fun ScenarioDetail(controller: TesterController, entry: CatalogEntry.Val
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val edit = editActions(controller, entry)
-    var confirmDelete by remember(entry.fileName) { mutableStateOf(false) }
-    var deleteError by remember(entry.fileName) { mutableStateOf<String?>(null) }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${entry.fileName}?") },
-            text = { Text("The scenario file is removed from ${controller.platform.scenarios?.location}. Saved reports keep their copy.") },
-            confirmButton = { DangerButton("Delete", onClick = { confirmDelete = false; deleteError = controller.deleteScenario(entry) }) },
-            dismissButton = { QuietButton("Cancel", onClick = { confirmDelete = false }) },
-        )
-    }
-    deleteError?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { deleteError = null },
-            title = { Text("Cannot delete") },
-            text = { Text(msg) },
-            confirmButton = { MainButton("OK", onClick = { deleteError = null }) },
-        )
-    }
-    val delete = if (entry.editable) BarAction("Delete scenario", icon = BarIcons.Delete) { confirmDelete = true } else null
-    StartPanel(controller, entry, onBack, onNext, before = edit + listActions + listOfNotNull(delete))
+    StartPanel(controller, entry, onBack, onNext, before = listActions)
     ScenarioSections(controller, s, entry)
 }
 
 /** The scenario as it was run, for the Scenario tab of the run screen (06-ui-ux.md section 2.3). */
 @Composable
 internal fun ScenarioIntro(controller: TesterController, s: Scenario, modifier: Modifier) {
-    val entry = controller.catalog.filterIsInstance<CatalogEntry.Valid>().firstOrNull { it.scenario == s }
+    val entry = controller.entries.filterIsInstance<CatalogEntry.Valid>().firstOrNull { it.scenario == s }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.summary)
         s.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }

@@ -1,0 +1,60 @@
+{
+  "format": "nfc-tester-scenario/1",
+  "id": "transaction-timeout",
+  "number": 9,
+  "title": "Transaction timeout (phone on reader)",
+  "summary": "Valid start (SELECT PPSE, SELECT AID) so the wallet starts a transaction, then the reader goes silent with the field on and the phone kept on the reader for the hold time. GPO is never sent (the Android wallet completes at GPO). After the hold one SELECT AID shows whether the wallet still answers, then the phone is lifted.",
+  "notes": "Made for Android: the wallet's transaction stays open after SELECT AID and only the app's own timeout ends it. iOS ends a silent session after about 3 s, so on the iPhone this is the same as a short delayed response. Raise the hold time if the app has not timed out when the probe is sent.",
+  "status": "unconfirmed",
+  "parameters": [
+    {
+      "id": "hold_ms",
+      "label": "Silence with the phone on the reader in ms",
+      "type": "duration_ms",
+      "default": 60000,
+      "min": 1000,
+      "max": 300000
+    }
+  ],
+  "instructions": [
+    "Open the Epi app on the card payment screen so the NFC sheet says 'Hold near reader' (authenticate first on Android).",
+    "Press Start, then place the phone on the reader within 120 s.",
+    "Keep the phone on the reader during the silence and watch the app. Lift it when asked."
+  ],
+  "outcomes": [
+    {
+      "id": "result",
+      "question": "What did the app show?",
+      "expected": "timeout"
+    }
+  ],
+  "flow": [
+    {
+      "type": "tap",
+      "steps": [
+        {
+          "op": "select_ppse",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "SELECT AID CB",
+          "hex": "00A4040007A000000042601000",
+          "expect": {
+            "sw": "9000"
+          }
+        },
+        {
+          "op": "apdu",
+          "label": "SELECT AID CB after the silence",
+          "message": "Silence: keep the phone on the reader and watch the app.",
+          "hex": "00A4040007A000000042601000",
+          "delay_before_ms": "${hold_ms}",
+          "critical_delay": true
+        }
+      ]
+    }
+  ]
+}

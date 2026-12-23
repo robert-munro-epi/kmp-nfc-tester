@@ -109,6 +109,7 @@ internal fun CompareScreen(controller: TesterController, c: RunComparison) {
     var tab by remember(c) { mutableStateOf(CompareTab.FLOW) }
     TopBarContent(
         onBack = { controller.comparison = null },
+        pageText = { runPageText(c.a.run) + "\n" + runPageText(c.b.run) },
         actions = listOf(
             BarAction("Swap A and B", icon = BarIcons.Swap) { controller.compare(c.b, c.a) },
             BarAction(if (hide) "Show changing values" else "Hide changing values") { controller.hideChanging = !hide },

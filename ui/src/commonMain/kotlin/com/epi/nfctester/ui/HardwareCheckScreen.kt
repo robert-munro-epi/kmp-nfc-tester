@@ -87,6 +87,7 @@ private fun StepCheck(controller: TesterController, blocker: String?) {
             "Run it with each new phone, reader or position. Unlock the phone and open the wallet first.",
     )
     TopBarContent(
+        pageText = { "$COMMANDS_TEXT\n" + check.lines.joinToString("\n") { "${it.title} ${it.detail}" } },
         actions = if (check.running) {
             listOf(
                 BarAction("Skip wait", enabled = check.remaining != null, icon = BarIcons.SkipNext, onClick = check::skip),
@@ -130,6 +131,7 @@ private fun RangeView(controller: TesterController, blocker: String?) {
             "then change a setting and compare.",
     )
     TopBarContent(
+        pageText = { "SELECT PPSE" },
         actions = if (range.running) {
             listOf(
                 BarAction("Reset numbers", icon = BarIcons.Reload, onClick = range::reset),

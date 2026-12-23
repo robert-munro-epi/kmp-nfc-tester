@@ -612,9 +612,14 @@ class ScenarioRunner(
             else -> LiftResult.UNKNOWN
         }
         recorder.add(TraceEvent.Lift(result, mark.ms()))
+        if (outcome == RemovalResult.SKIPPED) {
+            // The tester chose to go on with the phone on the reader: no field cycle, which would restart the payment.
+            note("Lift skipped by the tester, the phone may still be on the reader. No field cycle.")
+            session = null
+            return true
+        }
         val reason = when (outcome) {
             RemovalResult.STAYED -> "the phone stayed on the reader"
-            RemovalResult.SKIPPED -> "the lift wait was skipped"
             else -> "the reader could not report whether the phone left"
         }
         if (tap.fallback == TapFallback.NONE || Capability.FIELD_CONTROL !in transport.capabilities) {

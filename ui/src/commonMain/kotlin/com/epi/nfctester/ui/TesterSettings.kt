@@ -6,7 +6,7 @@ import com.russhwolf.settings.Settings
 
 /**
  * Tester choices kept between app starts (06-ui-ux.md section 2.15): session details, reader, run mode, snapshot
- * settings, the camera phone address, Compare's "hide changing values" and the console history.
+ * settings, the camera phone address, Compare's "hide changing values", the console history and the recent glossary terms.
  */
 internal class TesterSettings(private val s: Settings) {
 
@@ -30,6 +30,7 @@ internal class TesterSettings(private val s: Settings) {
         val cameraAddress: String,
         val hideChanging: Boolean,
         val history: List<String>,
+        val glossaryRecent: List<String>,
     )
 
     fun load(c: TesterController) {
@@ -63,12 +64,13 @@ internal class TesterSettings(private val s: Settings) {
         s.getStringOrNull(CAMERA_ADDRESS)?.let { c.cameraAddress = it }
         c.hideChanging = s.getBoolean(HIDE_CHANGING, c.hideChanging)
         s.getStringOrNull(HISTORY)?.let { h -> c.history.addAll(h.split('\n').filter { it.isNotBlank() }) }
+        s.getStringOrNull(GLOSSARY_RECENT)?.let { h -> c.glossaryRecent.addAll(h.split('\n').filter { it.isNotBlank() }) }
     }
 
     fun read(c: TesterController) = Kept(
         c.details, c.transportOption.id, c.mode, c.breakOnDeviation, c.snapshotChoice, c.snapshotAtEnd, c.snapshotEachStep,
         c.snapshotsAfterLift, c.afterLiftSeconds, c.snapshotSize, c.cameraTaps, c.phoneLog, c.walletAppId, c.snapshotDevice, c.snapshotCamera,
-        c.cameraAddress, c.hideChanging, c.history.takeLast(HISTORY_SIZE),
+        c.cameraAddress, c.hideChanging, c.history.takeLast(HISTORY_SIZE), c.glossaryRecent.toList(),
     )
 
     fun write(k: Kept) {
@@ -97,6 +99,7 @@ internal class TesterSettings(private val s: Settings) {
         s.putString(CAMERA_ADDRESS, k.cameraAddress)
         s.putBoolean(HIDE_CHANGING, k.hideChanging)
         s.putString(HISTORY, k.history.joinToString("\n"))
+        s.putString(GLOSSARY_RECENT, k.glossaryRecent.joinToString("\n"))
     }
 
     /** Writes whenever a kept value changes, until the scope ends. */
@@ -133,5 +136,6 @@ internal class TesterSettings(private val s: Settings) {
         const val CAMERA_ADDRESS = "camera.address"
         const val HIDE_CHANGING = "compare.hideChanging"
         const val HISTORY = "console.history"
+        const val GLOSSARY_RECENT = "glossary.recent"
     }
 }

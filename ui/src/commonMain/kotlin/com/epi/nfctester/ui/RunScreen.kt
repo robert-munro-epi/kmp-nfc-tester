@@ -134,6 +134,7 @@ internal fun StartPanel(
     if (snapshotSettings) SnapshotDialog(controller, null) { snapshotSettings = false }
     TopBarContent(
         onBack = onBack,
+        pageText = { scenarioPageText(s) },
         actions = before + listOfNotNull(
             snapshotAction(controller, null) { snapshotSettings = true }.let { if (before.isEmpty()) it else it.startingGroup() },
             onNext?.let { nextAction(onClick = it) },
@@ -182,6 +183,13 @@ internal fun RunPanel(
     TopBarContent(
         onBack = onBack,
         backEnabled = result != null,
+        pageText = {
+            listOfNotNull(
+                scenarioPageText(run.scenario),
+                eventsPageText(events),
+                run.phoneLog?.let { log -> (log.summary + log.problems + log.lines.map { "${it.tag} ${it.text}" }).joinToString("\n") },
+            ).joinToString("\n")
+        },
         actions = (if (result != null) scenarioActions else emptyList()) +
             listOf(if (result != null && scenarioActions.isNotEmpty()) snapshotAction.startingGroup() else snapshotAction) + when {
             result == null -> listOf(
@@ -222,7 +230,7 @@ internal fun RunPanel(
                     if (result?.modified == true) Text("modified", color = MANUAL_COLOR, fontWeight = FontWeight.SemiBold)
                 }
                 val pending = run.pending
-                if (pending != null) PauseBar(controller, pending) else StatusBanner(status)
+                if (pending != null) PauseBar(controller, pending) else StatusBanner(status, onSkip = controller::skip)
                 run.phoneLog?.alerts?.takeIf { it.isNotEmpty() }?.let { WalletAlert(it) }
                 DemoControls(controller)
             }
@@ -258,7 +266,7 @@ internal fun RunPanel(
                                 RunTab.COMMUNICATION -> if (wide) "Communication ($apdus)" else "APDUs ($apdus)"
                                 RunTab.PROBLEMS -> "Problems (${problems.size + warnings.size})"
                                 RunTab.SNAPSHOTS -> "${if (wide) "Snapshots" else "Snaps"} (${run.snapshots.size}${if (run.snapshotting > 0) "+" else ""})"
-                                RunTab.PHONE_LOG -> if (run.logRecording) "Phone log..." else "Phone log (${run.phoneLog?.lines?.size ?: 0})"
+                                RunTab.PHONE_LOG -> if (run.logRecording) "Phone log (${run.phoneLog?.lines?.size ?: 0})..." else "Phone log (${run.phoneLog?.lines?.size ?: 0})"
                             },
                             maxLines = 1,
                             softWrap = false,
@@ -334,7 +342,7 @@ private fun WalletAlert(alerts: List<String>) {
 }
 
 @Composable
-private fun StatusBanner(status: RunnerStatus) {
+private fun StatusBanner(status: RunnerStatus, onSkip: () -> Unit) {
     val text = statusText(status)
     val progress = when (status) {
         is RunnerStatus.WaitingForPhone -> status.fraction(status.remaining, status.total)
@@ -350,7 +358,10 @@ private fun StatusBanner(status: RunnerStatus) {
     }
     Surface(color = container, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(text, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (status is RunnerStatus.Lifting) SecondButton("Skip lift", onClick = onSkip)
+            }
             progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
     }
@@ -489,18 +500,23 @@ private fun AskingDialog(controller: TesterController, run: ActiveRun, asking: P
     val done = indices.all { run.answers[it].answer != null }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("After ${asking.tap}: what did the app show?") },
+        title = { Text("After ${run.scenario.taps.firstOrNull { run.scenario.tapId(it) == asking.tap }?.label ?: asking.tap}: what did the app show?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 indices.forEachIndexed { n, i ->
                     if (n > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     QuestionRow(controller, run, i, "", highlight = false)
                 }
-                Text("The run continues after Continue.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The run continues after Continue. Answer later continues now; answer in Answers before Save.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { MainButton("Continue", onClick = run::continueAfterQuestions, enabled = done) },
-        dismissButton = { QuietButton("Stop run", onClick = controller::stop) },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietButton("Stop run", onClick = controller::stop)
+                if (!done) SecondButton("Answer later", onClick = run::continueAfterQuestions)
+            }
+        },
     )
 }
 

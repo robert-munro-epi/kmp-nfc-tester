@@ -3,6 +3,8 @@ package com.epi.nfctester.scenario.run
 import com.epi.nfctester.scenario.BundledScenarios
 import com.epi.nfctester.scenario.LoadResult
 import com.epi.nfctester.scenario.Scenario
+import com.epi.nfctester.scenario.ScenarioSequence
+import com.epi.nfctester.scenario.SequenceJoin
 import com.epi.nfctester.emv.DolEdit
 import com.epi.nfctester.emv.hexToBytes
 import com.epi.nfctester.scenario.StepOp
@@ -78,6 +80,39 @@ class ScenarioRunnerTest {
         assertEquals(Verdict.PASS, verdict("happy-path", result, "success"))
         assertEquals(Verdict.FAIL, verdict("happy-path", result, "generic_error"))
         assertEquals(Verdict.NOT_RUN, verdict("happy-path", result))
+    }
+
+    @Test
+    fun skippingTheLiftGoesOnWithoutAFieldCycle() = runTest {
+        val fake = FakeTransport()
+        val runner = ScenarioRunner(fake, scenarios.getValue("happy-path"), timeSource = testScheduler.timeSource)
+        val job = backgroundScope.launch {
+            runner.status.collect { s ->
+                when (s) {
+                    is RunnerStatus.WaitingForPhone -> fake.place()
+                    is RunnerStatus.Lifting -> runner.skip()
+                    else -> Unit
+                }
+            }
+        }
+        val result = runner.run().also { job.cancel() }
+        assertEquals(RunStatus.COMPLETED, result.status)
+        assertEquals(LiftResult.SKIPPED, result.lifts().single().result)
+        assertTrue(result.events.none { it.event is TraceEvent.Field }, result.events.toString())
+    }
+
+    @Test
+    fun aSequenceJoinedByFieldOffRunsWithoutALiftBetween() = runTest {
+        val happy = scenarios.getValue("happy-path")
+        val seq = ScenarioSequence.compose(listOf(happy, happy), gapMs = 200, askBetween = true, join = SequenceJoin.FIELD_OFF)
+        val fake = FakeTransport()
+        val runner = ScenarioRunner(fake, seq, timeSource = testScheduler.timeSource)
+        val job = backgroundScope.tester(runner, fake)
+        val result = runner.run().also { job.cancel() }
+        assertEquals(RunStatus.COMPLETED, result.status)
+        assertEquals(LiftResult.GONE, result.lifts().single().result)
+        assertEquals(listOf(false, true), result.events.mapNotNull { (it.event as? TraceEvent.Field)?.on })
+        assertEquals(2, result.apdus().count { it.label.startsWith("GENERATE AC") })
     }
 
     @Test

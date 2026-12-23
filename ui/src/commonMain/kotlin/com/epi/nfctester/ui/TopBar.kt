@@ -21,19 +21,35 @@ internal class BarAction(
     val menu: List<BarMenuItem> = emptyList(),
     /** Starts a new group: a divider is drawn before it on wide screens. */
     val groupStart: Boolean = false,
-    val onClick: () -> Unit,
+    /** A top menu: the button shows [label] and a dropdown arrow and only opens [menu]; on phones its items go to the overflow menu under [label]. */
+    val menuOnly: Boolean = false,
+    val onClick: () -> Unit = {},
 ) {
-    fun startingGroup() = BarAction(label, enabled, primary, icon, menu, groupStart = true, onClick = onClick)
+    fun startingGroup() = BarAction(label, enabled, primary, icon, menu, groupStart = true, menuOnly = menuOnly, onClick = onClick)
 }
 
 /** An item of a [BarAction.menu]. [checked] non null: a toggle shown with a check box. [header]: a section title, not clickable. */
-internal class BarMenuItem(val label: String, val checked: Boolean? = null, val enabled: Boolean = true, val header: Boolean = false, val onClick: () -> Unit) {
+internal class BarMenuItem(
+    val label: String,
+    val checked: Boolean? = null,
+    val enabled: Boolean = true,
+    val header: Boolean = false,
+    val icon: ImageVector? = null,
+    val onClick: () -> Unit,
+) {
     companion object {
         fun header(label: String) = BarMenuItem(label, header = true) {}
     }
 }
 
-internal class BarContent(val owner: Any, val onBack: (() -> Unit)?, val backEnabled: Boolean, val actions: List<BarAction>)
+internal class BarContent(
+    val owner: Any,
+    val onBack: (() -> Unit)?,
+    val backEnabled: Boolean,
+    val actions: List<BarAction>,
+    /** The text the screen shows, read when the glossary opens to list the acronyms on this page. */
+    val pageText: () -> String = { "" },
+)
 
 /** What the visible screen puts in the top bar. One screen owns it at a time: the innermost one shown. */
 internal class TopBarState {
@@ -44,10 +60,15 @@ internal val LocalTopBar = staticCompositionLocalOf<TopBarState?> { null }
 
 /** Publishes Back and the actions of the calling screen while it is shown. */
 @Composable
-internal fun TopBarContent(onBack: (() -> Unit)? = null, backEnabled: Boolean = true, actions: List<BarAction> = emptyList()) {
+internal fun TopBarContent(
+    onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
+    actions: List<BarAction> = emptyList(),
+    pageText: () -> String = { "" },
+) {
     val bar = LocalTopBar.current ?: return
     val owner = remember { Any() }
-    SideEffect { bar.content = BarContent(owner, onBack, backEnabled, actions) }
+    SideEffect { bar.content = BarContent(owner, onBack, backEnabled, actions, pageText) }
     DisposableEffect(bar, owner) {
         onDispose { if (bar.content?.owner === owner) bar.content = null }
     }
